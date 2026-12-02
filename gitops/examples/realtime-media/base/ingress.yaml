@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-ingress
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media-ingress
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media-ingress
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: ingress
+          image: livekit/ingress:v1.5.0@sha256:2e1d3fcf10bfaebddaea74dc8b965410cda6377ed154451361b86ab3a9ee9f99
+          env:
+            - { name: INGRESS_CONFIG_FILE, value: /etc/livekit/ingress.yaml }
+          ports:
+            - { name: whip, containerPort: 8080, protocol: TCP }
+            - { name: health, containerPort: 8082, protocol: TCP }
+          readinessProbe:
+            tcpSocket: { port: health }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/livekit, readOnly: true }
+      volumes:
+        - name: config
+          secret:
+            secretName: media-config
+            items:
+              - { key: ingress.yaml, path: ingress.yaml }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-ingress
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: media-ingress
+  ports:
+    - { name: whip, port: 8080, targetPort: whip, protocol: TCP }

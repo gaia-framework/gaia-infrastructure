@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../enrolled
+  - maintenance.yaml
+patches:
+  - target:
+      kind: Application
+      name: gaia-api
+    patch: |-
+      - op: add
+        path: /spec/source/helm/valuesObject/workers
+        value:
+          maintenance:
+            enabled: true
+            serviceAccountName: gaia-computer-maintenance
+            podLabels:
+              azure.workload.identity/use: "true"

@@ -1,0 +1,19 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: mcp-backend-tls}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: gaia-vault}
+  target: {name: mcp-backend-tls, creationPolicy: Owner}
+  dataFrom:
+    - extract: {key: mcp-backend-tls}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: mcp-gateway-tls}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: gaia-vault}
+  target: {name: mcp-gateway-tls, creationPolicy: Owner}
+  dataFrom:
+    - extract: {key: mcp-gateway-tls}

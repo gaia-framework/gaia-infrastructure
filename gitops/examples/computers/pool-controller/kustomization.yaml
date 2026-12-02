@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../enrolled
+patches:
+  - target:
+      kind: Application
+      name: gaia-api
+    patch: |-
+      - op: add
+        path: /spec/source/helm/valuesObject/serviceAccount
+        value: {create: true, name: gaia-workspace-controller, automount: false}
+      - op: add
+        path: /spec/source/helm/valuesObject/workspacePoolController
+        value: {enabled: true}

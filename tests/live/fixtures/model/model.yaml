@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: recovery-model}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: recovery-model}}
+  template:
+    metadata: {labels: {app: recovery-model}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: model
+          image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+          command: [node, /fixture/server.ts]
+          securityContext: {runAsNonRoot: true, runAsUser: 1000, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /api/v1/models, port: 1234}}
+          volumeMounts: [{name: code, mountPath: /fixture, readOnly: true}]
+      volumes: [{name: code, configMap: {name: recovery-model-code}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recovery-model}
+spec:
+  selector: {app: recovery-model}
+  ports: [{port: 1234, targetPort: 1234}]

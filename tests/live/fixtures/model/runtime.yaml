@@ -1,0 +1,7 @@
+defaultModel: lmstudio/gaia-acceptance
+ai:
+  llm:
+    providers:
+      lmstudio:
+        enabled: true
+        baseUrl: http://recovery-model:1234

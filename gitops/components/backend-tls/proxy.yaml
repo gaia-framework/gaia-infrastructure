@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gaia-example }
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend-tls
+          image: nginxinc/nginx-unprivileged@sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8
+          command: [nginx, -g, "daemon off;"]
+          ports: [{ name: backend-tls, containerPort: 8443 }]
+          readinessProbe: { httpGet: { path: /health/ready, port: backend-tls, scheme: HTTPS } }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 250m, memory: 96Mi}
+          volumeMounts:
+            - {name: proxy-config, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: backend-cert, mountPath: /run/gaia-tls, readOnly: true}
+            - {name: proxy-tmp, mountPath: /tmp}
+      volumes:
+        - name: proxy-config
+          configMap: { name: gaia-tls-proxy }
+        - name: backend-cert
+          secret: { secretName: gaia-backend-tls }
+        - name: proxy-tmp
+          emptyDir: {sizeLimit: 128Mi}

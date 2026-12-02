@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: cert-manager, namespace: argocd}
+spec:
+  project: gaia-controllers
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      name: cert-manager-webhook
+      jqPathExpressions:
+        - '.webhooks[].clientConfig.caBundle'
+        - '.webhooks[].namespaceSelector.matchExpressions[]? | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")'
+  destination: {server: https://kubernetes.default.svc, namespace: cert-manager}
+  source:
+    repoURL: https://charts.jetstack.io
+    targetRevision: v1.21.3
+    chart: cert-manager
+    helm:
+      valuesObject:
+        crds: {enabled: true}
+        global: {leaderElection: {namespace: cert-manager}}
+        config:
+          apiVersion: controller.config.cert-manager.io/v1alpha1
+          kind: ControllerConfiguration
+          enableGatewayAPI: true
+  syncPolicy:
+    automated: {selfHeal: true, prune: false}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

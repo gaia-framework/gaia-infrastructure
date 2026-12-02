@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gaia-web}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: gaia-web}}
+  template:
+    metadata: {labels: {app: gaia-web}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: web
+          image: registry.example.com/gaia/web:replace-me
+          env:
+            - {name: REACT_APP_API_BASE_URL, value: https://api.example.com}
+            - {name: REACT_APP_API_BASE_PATH, value: /api/v1}
+            - {name: ENABLE_SSH, value: "false"}
+          ports: [{containerPort: 80, name: web}]
+          readinessProbe: {httpGet: {path: /, port: web}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gaia-web}
+spec:
+  selector: {app: gaia-web}
+  ports: [{port: 80, targetPort: web}]

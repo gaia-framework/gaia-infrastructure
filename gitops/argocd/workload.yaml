@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gaia-workload
+  namespace: argocd
+spec:
+  project: gaia
+  source:
+    repoURL: https://git.example.com/platform/gaia-deployment.git
+    targetRevision: main
+    path: charts/gaia-backend
+    helm:
+      valueFiles: [values-selfhost.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gaia
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

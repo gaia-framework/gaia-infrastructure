@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gaia-acr-charts
+  labels: {argocd.argoproj.io/secret-type: repository}
+stringData:
+  name: gaia-acr-charts
+  type: helm
+  url: registry.example.com/charts
+  project: gaia-helm
+  enableOCI: "true"
+  useAzureWorkloadIdentity: "true"

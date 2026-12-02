@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gaia-example}
+spec:
+  template:
+    metadata:
+      labels: {gaia-mcp-client: "true"}
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: MCP_ENABLED, value: "true"}
+            - {name: MCP_ENABLE_REMOTE, value: "true"}
+            - {name: MCP_TOOL_ENABLED, value: "true"}
+            - {name: MCP_EXECUTION_MODE, value: "gateway"}
+            - {name: MCP_GATEWAY_URL, value: "https://mcp-gateway:8443"}
+            - {name: MCP_GATEWAY_CA_FILE, value: "/run/tls/server-ca.pem"}
+            - {name: MCP_GATEWAY_CERT_FILE, value: "/run/tls/backend.pem"}
+            - {name: MCP_GATEWAY_KEY_FILE, value: "/run/tls/backend-key.pem"}
+            - name: MCP_USER_SERVER_MODE
+              valueFrom: {configMapKeyRef: {name: mcp-endpoint-policy, key: MCP_USER_SERVER_MODE}}
+            - name: MCP_USER_SERVER_ORIGINS
+              valueFrom: {configMapKeyRef: {name: mcp-endpoint-policy, key: MCP_USER_SERVER_ORIGINS}}
+          volumeMounts:
+            - {name: mcp-client-tls, mountPath: /run/tls, readOnly: true}
+      volumes:
+        - name: mcp-client-tls
+          secret:
+            secretName: mcp-backend-tls
+            defaultMode: 0440
+            items:
+              - {key: backend.pem, path: backend.pem}
+              - {key: backend-key.pem, path: backend-key.pem}
+              - {key: server-ca.pem, path: server-ca.pem}

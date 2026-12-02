@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [deployment.yaml, service.yaml, networkpolicy.yaml]
+configMapGenerator:
+  - name: mcp-endpoint-policy
+    options:
+      annotations: {argocd.argoproj.io/sync-wave: "-2"}
+    literals:
+      - MCP_USER_SERVER_MODE=approved-origins
+      - MCP_USER_SERVER_ORIGINS=

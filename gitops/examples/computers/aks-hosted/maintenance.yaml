@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gaia-computer-maintenance
+  namespace: gaia
+  annotations:
+    azure.workload.identity/client-id: 00000000-0000-0000-0000-000000000000
+automountServiceAccountToken: false

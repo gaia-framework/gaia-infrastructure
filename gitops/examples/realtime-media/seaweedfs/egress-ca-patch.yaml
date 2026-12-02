@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-egress
+spec:
+  template:
+    spec:
+      containers:
+        - name: egress
+          env:
+            - { name: SSL_CERT_FILE, value: /etc/realtime-media-ca/ca.crt }
+          volumeMounts:
+            - { name: staging-ca, mountPath: /etc/realtime-media-ca, readOnly: true }
+      volumes:
+        - name: staging-ca
+          configMap:
+            name: media-staging-trust

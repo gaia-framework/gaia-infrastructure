@@ -1,0 +1,7 @@
+# Layer after the normal standalone or distributed values.
+podSecurityContext:
+  fsGroup: 10001
+mcpGateway:
+  enabled: true
+  url: https://mcp-gateway:8443
+  existingClientSecret: mcp-backend-tls

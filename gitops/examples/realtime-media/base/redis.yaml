@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media-redis-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-redis
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media-redis
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
+          command: ["redis-server", "--aclfile", "/etc/media/users.acl", "--appendonly", "yes", "--appendfsync", "everysec"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 3
+          livenessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: auth, mountPath: /etc/media, readOnly: true }
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: auth
+          secret: {secretName: media-redis-auth}
+        - name: data
+          persistentVolumeClaim:
+            claimName: media-redis-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-redis
+spec:
+  selector:
+    app.kubernetes.io/name: media-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

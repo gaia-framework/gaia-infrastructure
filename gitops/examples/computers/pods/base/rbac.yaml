@@ -1,0 +1,34 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gaia-workspace-controller
+  namespace: gaia-workspaces
+rules:
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    resourceNames: [gaia-workspaces]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: [gaia-workspace]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods, configmaps, persistentvolumeclaims]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gaia-workspace-controller
+  namespace: gaia-workspaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gaia-workspace-controller
+subjects:
+  - kind: ServiceAccount
+    namespace: gaia
+    name: gaia-workspace-controller

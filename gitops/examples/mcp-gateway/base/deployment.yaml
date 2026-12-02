@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-gateway
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mcp-gateway}}
+  template:
+    metadata:
+      labels: {app: mcp-gateway}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gateway
+          image: registry.example.com/gaia/mcp-gateway:replace-me
+          ports: [{name: mtls, containerPort: 8443}]
+          startupProbe:
+            tcpSocket: {port: mtls}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket: {port: mtls}
+            periodSeconds: 5
+          env:
+            - {name: HOST, value: "0.0.0.0"}
+            - {name: PORT, value: "8443"}
+            - {name: MCP_GATEWAY_CLIENT_DNS, value: "gaia-backend"}
+            - {name: MCP_GATEWAY_CA_FILE, value: "/run/tls/client-ca.pem"}
+            - {name: MCP_GATEWAY_CERT_FILE, value: "/run/tls/gateway.pem"}
+            - {name: MCP_GATEWAY_KEY_FILE, value: "/run/tls/gateway-key.pem"}
+          envFrom: [{configMapRef: {name: mcp-endpoint-policy}}]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          volumeMounts: [{name: tls, mountPath: /run/tls, readOnly: true}]
+      volumes:
+        - name: tls
+          secret:
+            secretName: mcp-gateway-tls
+            defaultMode: 0440
+            items:
+              - {key: gateway.pem, path: gateway.pem}
+              - {key: gateway-key.pem, path: gateway-key.pem}
+              - {key: client-ca.pem, path: client-ca.pem}

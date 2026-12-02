@@ -1,0 +1,50 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: gaia-workspace-images
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    # Each signed image pair lists the node-installed workload profiles qualified for it.
+    - name: profilesBySupervisor
+      expression: "{}"
+  validations:
+    - expression: >-
+        has(object.spec.initContainers) && object.spec.initContainers.size() == 1 &&
+        object.spec.initContainers[0].name == 'prepare' &&
+        object.spec.initContainers[0].image.matches('@sha256:[0-9a-f]{64}$') &&
+        object.spec.initContainers[0].image in variables.profilesBySupervisor &&
+        object.spec.containers.size() == 2 &&
+        object.spec.containers.exists(c, c.name == 'supervisor' && c.image == object.spec.initContainers[0].image) &&
+        object.spec.containers.exists(c, c.name == 'workload' && c.image.matches('@sha256:[0-9a-f]{64}$') &&
+          c.image in variables.profilesBySupervisor[object.spec.initContainers[0].image] &&
+          has(c.securityContext) && has(c.securityContext.seccompProfile) &&
+          c.securityContext.seccompProfile.type == 'Localhost' &&
+          has(c.securityContext.seccompProfile.localhostProfile) &&
+          c.securityContext.seccompProfile.localhostProfile in variables.profilesBySupervisor[object.spec.initContainers[0].image][c.image]) &&
+        (!has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.size() == 0)
+      message: Use a reviewed supervisor and workload image pair with its approved Localhost workload seccomp profile.
+    - expression: >-
+        object.spec.serviceAccountName == 'gaia-workspace' &&
+        has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false &&
+        (!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.projected) ||
+          v.projected.sources.all(s, !has(s.serviceAccountToken))))
+      message: Use the gaia-workspace service account with token automount disabled and no projected service account tokens.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: gaia-workspace-images
+spec:
+  policyName: gaia-workspace-images
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: gaia-workspaces

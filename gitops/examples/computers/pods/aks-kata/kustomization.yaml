@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gaia-sandbox-workspaces
+resources:
+  - ../aks
+patches:
+  - target: {kind: StorageClass, name: gaia-workspace-disk}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: gaia-sandbox-disk
+  - target: {kind: ValidatingAdmissionPolicy, name: gaia-workspace-images}
+    path: admission-patch.yaml
+  - target: {kind: ValidatingAdmissionPolicyBinding, name: gaia-workspace-images}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: gaia-sandbox-images
+      - op: replace
+        path: /spec/policyName
+        value: gaia-sandbox-images
+      - op: replace
+        path: /spec/matchResources/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: gaia-sandbox-workspaces

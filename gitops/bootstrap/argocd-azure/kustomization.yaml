@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.4.5/manifests/core-install.yaml
+  - repository.yaml
+patches:
+  - target: {kind: Deployment, name: argocd-repo-server}
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/labels/azure.workload.identity~1use
+        value: "true"
+  - target: {kind: ServiceAccount, name: argocd-repo-server}
+    patch: |-
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: argocd-repo-server
+        annotations:
+          azure.workload.identity/client-id: "00000000-0000-0000-0000-000000000000"
+configMapGenerator:
+  - name: argocd-azure-settings
+    envs: [settings.env]
+    options: {disableNameSuffixHash: true}
+replacements:
+  - source: {kind: ConfigMap, name: argocd-azure-settings, fieldPath: data.clientId}
+    targets:
+      - select: {kind: ServiceAccount, name: argocd-repo-server}
+        fieldPaths: ['metadata.annotations.[azure.workload.identity/client-id]']
+  - source: {kind: ConfigMap, name: argocd-azure-settings, fieldPath: data.chartRepository}
+    targets:
+      - select: {kind: Secret, name: gaia-acr-charts}
+        fieldPaths: [stringData.url]

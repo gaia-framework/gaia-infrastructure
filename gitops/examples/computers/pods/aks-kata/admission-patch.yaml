@@ -1,0 +1,32 @@
+- op: replace
+  path: /metadata/name
+  value: gaia-sandbox-images
+- op: replace
+  path: /spec/variables
+  value:
+    # Map an approved image at digest to its supervisor hash, workload hash and process limit.
+    - name: policiesByImage
+      expression: "{}"
+    - name: image
+      expression: object.spec.initContainers[0].image
+    - name: processes
+      expression: object.spec.initContainers + object.spec.containers
+- op: replace
+  path: /spec/validations/0
+  value:
+    expression: >-
+      has(object.spec.runtimeClassName) && object.spec.runtimeClassName == 'kata-vm-isolation' &&
+      has(object.spec.initContainers) && object.spec.initContainers.size() == 1 &&
+      object.spec.initContainers[0].name == 'prepare' &&
+      object.spec.containers.size() == 2 &&
+      object.spec.containers.exists(c, c.name == 'supervisor') &&
+      object.spec.containers.exists(c, c.name == 'workload') &&
+      (!has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.size() == 0) &&
+      variables.image.matches('@sha256:[0-9a-f]{64}$') && variables.image in variables.policiesByImage &&
+      variables.processes.all(c, c.image == variables.image && has(c.command) && c.command.size() >= 6 &&
+        c.command[0] == '/usr/local/libexec/gaia-sandbox' &&
+        c.command[1] == (c.name == 'workload' ? 'workload' : 'supervisor') &&
+        c.command[2] == variables.policiesByImage[variables.image]['supervisor'] &&
+        c.command[3] == variables.policiesByImage[variables.image]['workload'] &&
+        c.command[4] == variables.policiesByImage[variables.image]['maxProcesses'] && c.command[5] == 'node')
+    message: Use the approved Kata runtime, image, in-guest policies and process limit.

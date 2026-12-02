@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [certificate.yaml]
+replacements:
+  - source: { kind: Gateway, fieldPath: spec.listeners.0.hostname }
+    targets: [{select: {kind: Certificate}, fieldPaths: [spec.dnsNames.0]}]
+  - source: { kind: Gateway, fieldPath: metadata.namespace }
+    targets: [{select: {kind: Certificate}, fieldPaths: [metadata.namespace]}]

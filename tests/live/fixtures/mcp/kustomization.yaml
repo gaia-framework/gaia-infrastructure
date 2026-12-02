@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../../../gitops/examples/mcp-gateway/base, provider.yaml]
+configMapGenerator:
+  - name: mcp-fixture-code
+    files: [provider.cjs]
+    options: {annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+patches:
+  - target: {kind: NetworkPolicy, name: mcp-gateway}
+    patch: |-
+      - op: replace
+        path: /spec/egress/1
+        value:
+          to: [{podSelector: {matchLabels: {app: mcp-fixture}}}]
+          ports: [{port: 8080, protocol: TCP}]
+  - target: {kind: Deployment, name: mcp-gateway}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: MCP_GATEWAY_PRIVATE_ORIGINS, value: "http://mcp-fixture:8080"}

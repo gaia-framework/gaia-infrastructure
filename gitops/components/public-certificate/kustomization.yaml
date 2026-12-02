@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [issuer.yaml, certificate.yaml]
+patches:
+  - target: {kind: Gateway}
+    patch: |-
+      - op: add
+        path: /spec/listeners/-
+        value:
+          name: acme-http
+          protocol: HTTP
+          port: 80
+          allowedRoutes: {namespaces: {from: Same}}
+replacements:
+  - source: {kind: Gateway, fieldPath: 'spec.listeners.[name=https].hostname'}
+    targets:
+      - select: {kind: Gateway}
+        fieldPaths: ['spec.listeners.[name=acme-http].hostname']
+        options: {create: true}
+      - select: {kind: Certificate, name: gaia-public-edge}
+        fieldPaths: [spec.dnsNames.0]
+  - source: {kind: Gateway, fieldPath: 'spec.listeners.[name=https].tls.certificateRefs.0.name'}
+    targets:
+      - select: {kind: Certificate, name: gaia-public-edge}
+        fieldPaths: [spec.secretName]
+  - source: {kind: Gateway, fieldPath: metadata.name}
+    targets:
+      - select: {kind: Issuer, name: gaia-acme}
+        fieldPaths: [spec.acme.solvers.0.http01.gatewayHTTPRoute.parentRefs.0.name]
+  - source: {kind: Gateway, fieldPath: metadata.namespace}
+    targets:
+      - select: {kind: Issuer, name: gaia-acme}
+        fieldPaths: [metadata.namespace]
+        options: {create: true}
+      - select: {kind: Certificate, name: gaia-public-edge}
+        fieldPaths: [metadata.namespace]
+        options: {create: true}

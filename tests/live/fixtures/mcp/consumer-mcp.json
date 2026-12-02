@@ -1,0 +1,1 @@
+{"servers":{"fixture":{"type":"http","enabled":true,"url":"http://mcp-fixture:8080/mcp"}}}

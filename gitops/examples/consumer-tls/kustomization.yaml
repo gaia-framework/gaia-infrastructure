@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../example-app]
+components: [../../components/backend-tls]
+configMapGenerator:
+  - name: backend-tls-settings
+    envs: [settings.env]
+    options: {disableNameSuffixHash: true}
+replacements:
+  - source: {kind: ConfigMap, name: backend-tls-settings, fieldPath: data.namespace}
+    targets:
+      - select: {}
+        fieldPaths: [metadata.namespace]
+        options: {create: true}
+      - select: {kind: BackendTLSPolicy}
+        fieldPaths: [spec.targetRef.namespace]
+  - source: {kind: ConfigMap, name: backend-tls-settings, fieldPath: data.serverName}
+    targets:
+      - select: {kind: Certificate}
+        fieldPaths: [spec.dnsNames.0]
+      - select: {kind: BackendTLSPolicy}
+        fieldPaths: [spec.default.sni, spec.default.verify.subjectAltName]
+  - source: {kind: ConfigMap, name: backend-tls-settings, fieldPath: data.issuer}
+    targets:
+      - select: {kind: Certificate}
+        fieldPaths: [spec.issuerRef.name]

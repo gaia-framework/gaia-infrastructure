@@ -1,0 +1,28 @@
+# Disposable, cluster-internal Blob emulator for the development recovery test.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: recovery-azurite}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: recovery-azurite}}
+  template:
+    metadata: {labels: {app: recovery-azurite}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: blob
+          image: mcr.microsoft.com/azure-storage/azurite:3.36.0@sha256:76b8127d608fab8287a14a4bfeb9a5502cdcffb4bf1e86f09f324ebb0e70edba
+          command: [azurite-blob]
+          args: [--blobHost, 0.0.0.0, --location, /data, --skipApiVersionCheck, --silent]
+          ports: [{name: blob, containerPort: 10000}]
+          readinessProbe: {tcpSocket: {port: blob}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recovery-azurite}
+spec:
+  selector: {app: recovery-azurite}
+  ports: [{name: blob, port: 10000, targetPort: blob}]

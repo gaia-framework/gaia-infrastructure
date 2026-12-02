@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: gaia-platform, namespace: argocd}
+spec:
+  sourceRepos: [https://git.example.com/platform/gaia-deployment.git]
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: gaia}
+  namespaceResourceWhitelist:
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: ServiceAccount}
+    - {group: gateway.networking.k8s.io, kind: Gateway}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+    - {group: alb.networking.azure.io, kind: ApplicationLoadBalancer}
+    - {group: alb.networking.azure.io, kind: WebApplicationFirewallPolicy}
+    - {group: alb.networking.azure.io, kind: BackendTLSPolicy}
+    - {group: cert-manager.io, kind: Certificate}
+    - {group: cert-manager.io, kind: Issuer}
+    - {group: external-secrets.io, kind: SecretStore}
+    - {group: external-secrets.io, kind: ExternalSecret}
+    - {group: secrets-store.csi.x-k8s.io, kind: SecretProviderClass}

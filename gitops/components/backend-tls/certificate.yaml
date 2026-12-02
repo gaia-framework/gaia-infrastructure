@@ -1,0 +1,8 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: gaia-backend-tls }
+spec:
+  secretName: gaia-backend-tls
+  issuerRef: { name: backend-issuer, kind: Issuer }
+  dnsNames: [gaia-backend.internal]
+  usages: [server auth]

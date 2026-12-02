@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: gaia-helm, namespace: argocd}
+spec:
+  sourceRepos: [registry.example.com/charts]
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: gaia}
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: Pod}
+    - {group: apps, kind: Deployment}
+    - {group: batch, kind: Job}
+    - {group: autoscaling, kind: HorizontalPodAutoscaler}
+    - {group: policy, kind: PodDisruptionBudget}

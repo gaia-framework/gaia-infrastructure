@@ -1,0 +1,12 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: gaia-edge, namespace: argocd}
+spec:
+  project: gaia-platform
+  source:
+    repoURL: https://git.example.com/platform/gaia-deployment.git
+    targetRevision: main
+    path: gitops/examples/managed-waf
+  destination: {server: https://kubernetes.default.svc, namespace: gaia}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}

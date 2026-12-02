@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - storage.yaml
+patches:
+  - target: {kind: LimitRange, name: gaia-workspaces}
+    patch: |-
+      - op: replace
+        path: /spec/limits/1
+        value: {type: PersistentVolumeClaim, min: {storage: 8Gi}, max: {storage: 8Gi}}

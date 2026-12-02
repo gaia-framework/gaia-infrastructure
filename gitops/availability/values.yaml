@@ -1,0 +1,9 @@
+# Requires a multi-replica API with shared state and separately configured workers.
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+pdb:
+  enabled: true
+  minAvailable: 1

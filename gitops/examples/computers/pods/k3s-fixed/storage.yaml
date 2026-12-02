@@ -1,0 +1,27 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gaia-workspace-local-volume
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: gaia-workspace-slot-01
+spec:
+  storageClassName: gaia-workspace-local-volume
+  volumeMode: Filesystem
+  capacity: {storage: 8Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  local:
+    path: /srv/gaia-workspace-slots/slot-01
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: gaia.example.org.node-restriction.kubernetes.io/storage-node-id
+              operator: In
+              values: [replace-with-qualified-node-id]

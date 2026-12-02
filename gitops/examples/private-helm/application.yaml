@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: gaia-api, namespace: argocd}
+spec:
+  project: gaia-helm
+  source:
+    repoURL: registry.example.com/charts
+    chart: gaia-backend
+    targetRevision: "0.5.0"
+    helm:
+      valueFiles: [values-distributed.yaml]
+      valuesObject:
+        image:
+          repository: registry.example.com/gaia/backend
+          digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+        envSecretName: gaia-runtime
+        componentEnvSecretNames: {api: gaia-signing, migration: gaia-migration}
+  destination: {server: https://kubernetes.default.svc, namespace: gaia}
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: gaia-api-gaia-backend
+      jsonPointers: [/spec/replicas]
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [RespectIgnoreDifferences=true]

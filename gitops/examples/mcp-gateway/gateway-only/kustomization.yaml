@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Set to the namespace of the existing GAIA Helm release.
+namespace: gaia
+resources:
+  - ../base
+# Replace this example repository and digest with the published gateway image.
+images:
+  - name: registry.example.com/gaia/mcp-gateway
+    newName: registry.example.com/operator/mcp-gateway
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111

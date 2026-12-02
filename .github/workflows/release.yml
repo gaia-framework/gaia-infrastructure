@@ -1,0 +1,78 @@
+name: Infrastructure release
+
+on:
+  push:
+    branches: [develop, 'release/**', 'hotfix/**']
+  pull_request:
+    branches: [master]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    if: >-
+      github.repository == 'gaia-framework/gaia-infrastructure' &&
+      !github.event.repository.fork &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       (github.event.pull_request.merged &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))))
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install GitVersion
+        run: dotnet tool install GitVersion.Tool --version 6.8.0 --tool-path "$RUNNER_TEMP/gitversion"
+
+      - name: Plan the release version
+        id: plan
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          export GITVERSION_EXE="$RUNNER_TEMP/gitversion/dotnet-gitversion"
+          args=("$BRANCH" "$HEAD_SHA")
+          if [[ -n "$MERGE_SHA" ]]; then args+=("$MERGE_SHA"); fi
+          version=$(python3 eng/release-version.py "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Infrastructure version: $version" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: infrastructure-release-${{ needs.version.outputs.version }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.version }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+
+    steps:
+      - name: Claim the tag on the reviewed merge
+        run: |
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$TAG" --silent; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$MERGE_SHA" --silent
+          fi
+          actual=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          test "$actual" = "$MERGE_SHA"
+
+      - name: Create the GitHub Release
+        run: |
+          if ! gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GH_REPO" --verify-tag --title "$TAG" --generate-notes
+          fi

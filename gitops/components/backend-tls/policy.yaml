@@ -1,0 +1,11 @@
+apiVersion: alb.networking.azure.io/v1
+kind: BackendTLSPolicy
+metadata: { name: gaia }
+spec:
+  targetRef: { group: "", kind: Service, name: gaia, namespace: gaia }
+  default:
+    ports: [{port: 443}]
+    sni: gaia-backend.internal
+    verify:
+      caCertificateRef: {group: "", kind: Secret, name: gaia-backend-ca-public}
+      subjectAltName: gaia-backend.internal

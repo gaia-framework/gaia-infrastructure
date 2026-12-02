@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gaia-example}
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: GAIA_MCP_CONFIG_PATH, value: /run/mcp/consumer-mcp.json}
+            - {name: MCP_PRIVATE_ORIGINS, value: "http://mcp-fixture:8080"}
+          volumeMounts: [{name: mcp-catalog, mountPath: /run/mcp, readOnly: true}]
+      volumes: [{name: mcp-catalog, configMap: {name: mcp-test-catalog}}]

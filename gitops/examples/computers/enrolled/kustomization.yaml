@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../private-helm
+patches:
+  - target:
+      kind: Application
+      name: gaia-api
+    patch: |-
+      - op: replace
+        path: /spec/source/targetRevision
+        value: 0.10.0
+      - op: replace
+        path: /spec/source/helm/valuesObject/componentEnvSecretNames
+        value:
+          api: gaia-signing
+          worker: gaia-verifier
+          migration: gaia-verifier
+          maintenance: gaia-verifier
+      - op: add
+        path: /spec/source/helm/valuesObject/runtimeConfig
+        value:
+          enabled: true
+          existingConfigMap: gaia-runtime-config
+          key: config.production.local.yaml

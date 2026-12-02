@@ -1,0 +1,9 @@
+apiVersion: alb.networking.azure.io/v1
+kind: WebApplicationFirewallPolicy
+metadata:
+  name: gateway-policy
+  namespace: gaia
+spec:
+  targetRef: { group: gateway.networking.k8s.io, kind: Gateway, name: gateway, namespace: gaia }
+  webApplicationFirewall:
+    id: replace-with-regional-waf-policy-id

@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../gateways/byo
+configMapGenerator:
+  - name: byo-settings
+    namespace: gaia
+    envs: [settings.env]
+generatorOptions:
+  disableNameSuffixHash: true
+replacements:
+  - source: { kind: ConfigMap, name: byo-settings, fieldPath: data.hostname }
+    targets:
+      - select: { kind: Gateway }
+        fieldPaths: ["spec.listeners.0.hostname"]
+      - select: { kind: HTTPRoute }
+        fieldPaths: ["spec.hostnames.0"]
+  - source: { kind: ConfigMap, name: byo-settings, fieldPath: data.namespace }
+    targets:
+      - select: { kind: Gateway }
+        fieldPaths: ["metadata.namespace"]
+      - select: { kind: HTTPRoute }
+        fieldPaths: ["metadata.namespace"]
+      - select: { kind: ConfigMap }
+        fieldPaths: ["metadata.namespace"]
+  - source: { kind: ConfigMap, name: byo-settings, fieldPath: data.gatewayId }
+    targets:
+      - select: { kind: Gateway }
+        fieldPaths: ["metadata.annotations.[alb.networking.azure.io/alb-id]"]
+  - source: { kind: ConfigMap, name: byo-settings, fieldPath: data.frontend }
+    targets:
+      - select: { kind: Gateway }
+        fieldPaths: ["spec.addresses.0.value"]

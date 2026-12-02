@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - project.yaml
+  - gateway-api.yaml
+  - alb-controller.yaml
+  - cert-manager.yaml
+  - external-secrets.yaml
+  - public-oci.yaml
+configMapGenerator:
+  - name: controller-settings
+    namespace: argocd
+    envs: [settings.env]
+    options: {disableNameSuffixHash: true}
+replacements:
+  - source: {kind: ConfigMap, name: controller-settings, fieldPath: data.controllerClientId}
+    targets:
+      - select: {kind: Application, name: alb-controller}
+        fieldPaths: [spec.source.helm.valuesObject.albController.podIdentity.clientID]

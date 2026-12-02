@@ -1,0 +1,22 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: gaia-managed
+  namespace: gaia
+  annotations:
+    alb.networking.azure.io/alb-namespace: gaia
+    alb.networking.azure.io/alb-name: gaia-managed
+spec:
+  gatewayClassName: azure-alb-external
+  listeners:
+    - name: https
+      hostname: "api.example.com"
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: gaia-gateway-tls
+      allowedRoutes:
+        namespaces:
+          from: Same

@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: consumer
+  namespace: argocd
+spec:
+  project: gaia-helm
+  source:
+    repoURL: registry.example.com/charts
+    chart: gaia-example
+    targetRevision: 0.1.0
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gaia
+  syncPolicy:
+    automated:
+      selfHeal: true

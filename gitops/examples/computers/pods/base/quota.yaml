@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gaia-workspaces
+  namespace: gaia-workspaces
+spec:
+  hard:
+    pods: "12"
+    requests.cpu: "12"
+    requests.memory: 24Gi
+    limits.cpu: "24"
+    limits.memory: 48Gi
+    persistentvolumeclaims: "32"
+    requests.storage: 256Gi
+    count/configmaps: "64"
+    count/secrets: "32"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: gaia-workspaces
+  namespace: gaia-workspaces
+spec:
+  limits:
+    - type: Pod
+      max: {cpu: "4", memory: 8Gi, ephemeral-storage: 1Gi}
+    - type: PersistentVolumeClaim
+      min: {storage: 1Gi}
+      max: {storage: 64Gi}

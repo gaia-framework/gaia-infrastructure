@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gaia
+resources:
+  - ../base
+  - ../../../example-app
+patches:
+  - path: client.yaml
+images:
+  - name: registry.example.com/gaia/mcp-gateway
+    newName: registry.example.com/operator/mcp-gateway
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  - name: registry.example.com/gaia/example-app
+    newName: registry.example.com/operator/consumer
+    digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
