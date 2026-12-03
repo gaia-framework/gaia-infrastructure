@@ -2,6 +2,8 @@
 
 `master` is the stable release branch. Start contributions from `develop` and select **develop** as the base when opening your pull request. This includes changes to Terraform modules, stacks, Kubernetes manifests, examples, workflows and documentation.
 
+For a security issue, follow the [private reporting instructions](SECURITY.md).
+
 ```sh
 git clone https://github.com/YOUR-ACCOUNT/gaia-infrastructure.git
 cd gaia-infrastructure
