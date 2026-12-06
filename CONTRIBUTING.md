@@ -26,7 +26,7 @@ Maintainers choose the bump for the operator-facing change. Use a patch for a co
 2. Cut `release/X.Y.Z` from tested `develop`. For an urgent correction to the stable version, cut `hotfix/X.Y.Z` from `master`. Pushes to `develop` calculate an alpha version. Pushes to release and hotfix branches verify a beta against the selected version and show it in the Actions summary. These previews create no tags.
 3. Open a same-repository release or hotfix PR targeting `master`. Review the final diff, Terraform plans or migration guidance as applicable, and wait for validation. Select **Create a merge commit**. The workflow verifies the reviewed head is the merge's second parent and that the stable version advances.
 4. The workflow tags the exact stable merge `vX.Y.Z` and creates its GitHub Release with generated notes. Include upgrade instructions in the release PR for operator-facing changes. If release creation is interrupted, rerun the failed workflow. Existing tags must still resolve to that merge.
-5. Open a sync PR from `master` into `develop` after the stable merge, including hotfixes, to bring back the release history.
+5. After a stable release or hotfix, the workflow opens a sync PR from the released `master` commit into `develop`. Approve its checks if prompted and use a merge commit.
 
 The release workflow runs in the upstream repository. Forks can run validation. A normal contributor PR, the initial repository upload and an ordinary push to the stable branch create no release. The first version is selected when maintainers cut the first release branch.
 
