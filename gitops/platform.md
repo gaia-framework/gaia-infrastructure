@@ -10,6 +10,12 @@ Own your environment in a deployment Git repository. Start with the application 
 | Gateway | One [BYO](overlays/byo) or [managed](overlays/managed) overlay per public endpoint. Give each reconciled resource a single owning Application. | Gateway Argo Application |
 | Secrets, TLS and availability | Enable the pieces below for the controllers and workload you actually operate. | Namespaced operator configuration |
 
+## Watcher workloads
+
+Deploy the backend image containing watcher support and its SQL migrations. On local Kubernetes and AKS the same GAIA worker roles handle watches. With memory queues a standalone API handles scheduling. For standalone Redis and BullMQ, select the Framework chart's `values-standalone-bullmq.yaml` example. For distributed BullMQ, deploy a combined worker or include `scheduler` in a worker group. Keep `device-events` for device observations and `runs` for follow-up Runs. A self-hosted Temporal installation for other workflows can coexist with these GAIA workers.
+
+Point the workload Argo Application at the matching chart version, pin the API and worker image, and enable `migrations.job.enabled`. Supply the shared database and queue configuration, component credentials and application registrations before syncing. The existing workload AppProject admits the migration Job and worker Deployment. Watchers use the application's existing network and data services on AKS. [Framework Helm configuration and rollout check](https://github.com/gaia-framework/gaia-framework/blob/develop/docs/docs/deployment/kubernetes.md#watchers-and-queue-selection)
+
 ## Set the gateway hostname once
 
 Copy the gitops directory into your deployment repository. Edit `overlays/byo/settings.env` or `overlays/managed/settings.env`. These are **nonsecret** Kustomize inputs. Set hostname and namespace, then the BYO gateway ID and frontend name, or the managed delegated subnet ID. Render with `kubectl kustomize gitops/overlays/byo` or the managed equivalent. Confirm the rendered listener, route, namespace, annotations and IDs; point the [Argo Application](argocd/gateway.yaml) at that directory. Set your own repo URL, revision and namespace in the Application and AppProject as well.
