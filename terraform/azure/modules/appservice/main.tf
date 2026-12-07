@@ -6,9 +6,11 @@ resource "azurerm_linux_web_app" "app" {
   https_only                                     = true
   ftp_publish_basic_authentication_enabled       = false
   webdeploy_publish_basic_authentication_enabled = false
+  key_vault_reference_identity_id                = var.key_vault_reference_identity_id
+  virtual_network_subnet_id                      = var.virtual_network_subnet_id
   identity {
     type         = "UserAssigned"
-    identity_ids = [var.pull_identity.id]
+    identity_ids = distinct(compact([var.pull_identity.id, var.key_vault_reference_identity_id]))
   }
   tags = var.tags
   site_config {

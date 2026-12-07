@@ -64,6 +64,9 @@ module "db" {
 }
 
 module "app" {
+  key_vault_reference_identity_id = each.key == "api" ? var.api_key_vault_identity_id : null
+  virtual_network_subnet_id       = each.key == "api" ? var.api_virtual_network_subnet_id : null
+
   source              = "../../modules/appservice"
   for_each            = var.enable_apps ? toset(["api", "web"]) : toset([])
   name                = each.key == "api" ? local.api : local.web

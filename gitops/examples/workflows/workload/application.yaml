@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: gaia-workload, namespace: argocd}
+spec:
+  project: gaia-workflows
+  sources:
+    - repoURL: https://github.com/gaia-framework/gaia-framework.git
+      targetRevision: REPLACE_WITH_WORKFLOW_FRAMEWORK_COMMIT
+      path: charts/gaia-backend
+      helm:
+        valueFiles:
+          - values-distributed.yaml
+          - $values/gitops/examples/workflows/helm-values.yaml
+          - $values/environments/gaia/values.yaml
+    - repoURL: https://git.example.com/platform/gaia-deployment.git
+      targetRevision: REPLACE_WITH_DEPLOYMENT_COMMIT
+      ref: values
+  destination: {server: https://kubernetes.default.svc, namespace: gaia}
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: gaia-workload-gaia-backend
+      jsonPointers: [/spec/replicas]
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [RespectIgnoreDifferences=true]
