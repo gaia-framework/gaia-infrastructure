@@ -1,0 +1,8 @@
+# Supply private endpoints and a namespace-scoped Secret through your operator overlay.
+workflows:
+  defaultProfile: native
+  temporalSelfHosted:
+    enabled: true
+    address: temporal-frontend.temporal.svc.cluster.local:7233
+    namespace: gaia-workflows
+    taskQueue: gaia-workflows-v1

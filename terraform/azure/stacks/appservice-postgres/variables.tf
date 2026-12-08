@@ -26,6 +26,18 @@ variable "db_admin_password" {
   sensitive = true
 }
 
+variable "api_key_vault_identity_id" {
+  description = "Existing user-assigned identity used by the API site to resolve Key Vault app setting references."
+  type        = string
+  default     = null
+}
+
+variable "api_virtual_network_subnet_id" {
+  description = "Existing same-region subnet delegated to Microsoft.Web/serverFarms for private outbound connections from the API."
+  type        = string
+  default     = null
+}
+
 variable "api_settings" {
   type      = map(string)
   sensitive = true

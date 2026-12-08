@@ -2,6 +2,8 @@
 
 This Terraform root installs a pinned Argo CD Helm release. The same root accepts a [Terraform-created local kind cluster](../../../local/stacks/kind/README.md) or an operator-managed cluster with a working kubeconfig. It requires network access to the Helm repository and container images. The UI service stays internal.
 
+For GAIA workflows, select the runtime values on your workload Application. Self-hosting Temporal adds a separate Application and scoped project. [Workflow GitOps examples](../../../../gitops/examples/workflows)
+
 Run from this directory with private state and an operator-owned variables file.
 
 ```hcl

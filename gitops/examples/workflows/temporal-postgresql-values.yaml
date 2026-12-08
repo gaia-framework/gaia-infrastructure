@@ -1,0 +1,34 @@
+# temporalio/temporal chart 1.8.0. Replace the private database endpoint and user.
+# Precreate both databases and grant the Temporal role schema ownership in each.
+server:
+  config:
+    namespaces:
+      create: true
+      namespace:
+        - {name: gaia-workflows, retention: 3d}
+    persistence:
+      datastores:
+        default:
+          sql:
+            createDatabase: false
+            manageSchema: true
+            pluginName: postgres12
+            driverName: postgres12
+            databaseName: temporal
+            connectAddr: gaia-postgresql.database.svc.cluster.local:5432
+            connectProtocol: tcp
+            user: temporal
+            existingSecret: temporal-postgres
+            secretKey: password
+        visibility:
+          sql:
+            createDatabase: false
+            manageSchema: true
+            pluginName: postgres12
+            driverName: postgres12
+            databaseName: temporal_visibility
+            connectAddr: gaia-postgresql.database.svc.cluster.local:5432
+            connectProtocol: tcp
+            user: temporal
+            existingSecret: temporal-postgres
+            secretKey: password

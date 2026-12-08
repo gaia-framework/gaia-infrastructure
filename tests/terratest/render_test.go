@@ -181,4 +181,12 @@ func TestOperatorOverlays(t *testing.T) {
 		require.NotContains(t, staged, v)
 	}
 	has(render("examples/private-helm"), "kind: Application", "kind: AppProject", "project: gaia-helm", "repoURL: registry.example.com/charts", "chart: gaia-backend", "kind: Job", "kind: HorizontalPodAutoscaler", "RespectIgnoreDifferences=true")
+	workload := render("examples/workflows/workload")
+	has(workload, "project: gaia-workflows", "namespace: gaia", "kind: CronJob", "kind: HorizontalPodAutoscaler",
+		"path: charts/gaia-backend", "$values/gitops/examples/workflows/helm-values.yaml", "$values/environments/gaia/values.yaml", "ref: values")
+	require.NotContains(t, workload, "chart: temporal")
+	privateTemporal := render("examples/workflows/temporal")
+	has(privateTemporal, "project: gaia-workflow-temporal", "namespace: temporal", "chart: temporal", "targetRevision: 1.8.0",
+		"https://go.temporal.io/helm-charts", "$values/gitops/examples/workflows/temporal-postgresql-values.yaml", "ref: values", "kind: Job")
+	require.NotContains(t, privateTemporal, "clusterResourceWhitelist")
 }
