@@ -1,0 +1,8 @@
+# Set the address and full namespace from the chosen Temporal Cloud namespace.
+workflows:
+  temporalCloud:
+    enabled: true
+    address: REPLACE_WITH_CLOUD_FRONTEND:7233
+    namespace: REPLACE_WITH_NAMESPACE_AND_ACCOUNT
+    taskQueue: gaia-workflows-v1
+    apiKeySecret: {name: gaia-workflow-cloud, key: api-key}

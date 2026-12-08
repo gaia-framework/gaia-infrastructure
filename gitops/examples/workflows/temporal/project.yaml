@@ -1,0 +1,14 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: gaia-workflow-temporal, namespace: argocd}
+spec:
+  sourceRepos:
+    - https://go.temporal.io/helm-charts
+    - https://git.example.com/platform/gaia-deployment.git
+  destinations: [{server: https://kubernetes.default.svc, namespace: temporal}]
+  namespaceResourceWhitelist:
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: Pod}
+    - {group: "", kind: Service}
+    - {group: apps, kind: Deployment}
+    - {group: batch, kind: Job}

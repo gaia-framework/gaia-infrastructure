@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: gaia-workflows, namespace: argocd}
+spec:
+  sourceRepos:
+    - https://github.com/gaia-framework/gaia-framework.git
+    - https://git.example.com/platform/gaia-deployment.git
+  destinations: [{server: https://kubernetes.default.svc, namespace: gaia}]
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: Pod}
+    - {group: apps, kind: Deployment}
+    - {group: autoscaling, kind: HorizontalPodAutoscaler}
+    - {group: batch, kind: Job}
+    - {group: batch, kind: CronJob}
+    - {group: policy, kind: PodDisruptionBudget}

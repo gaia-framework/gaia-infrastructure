@@ -22,6 +22,18 @@ variable "health_check_path" {
 variable "allowed_cidrs" {
   type = list(string)
 }
+variable "key_vault_reference_identity_id" {
+  description = "Existing user-assigned identity to attach for Key Vault app setting references."
+  type        = string
+  default     = null
+}
+
+variable "virtual_network_subnet_id" {
+  description = "Existing same-region subnet delegated to Microsoft.Web/serverFarms for outbound connections."
+  type        = string
+  default     = null
+}
+
 variable "pull_identity" {
   type = object({ id = string, client_id = string })
 }

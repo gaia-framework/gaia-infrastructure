@@ -1,5 +1,7 @@
 # Choose a gateway overlay
 
+To configure native and Temporal workflow execution on your existing GAIA release, see [workflow runtime profiles](workflows/README.md).
+
 | Starting overlay | Azure owner | Kubernetes configuration |
 | --- | --- | --- |
 | [byo-waf](byo-waf) | Terraform provisions the gateway and frontend. | Gateway, route and WAF binding |

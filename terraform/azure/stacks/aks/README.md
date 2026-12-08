@@ -2,6 +2,8 @@
 
 Before deploying a distributed backend, [prepare shared application storage](../../application-storage.md) for the API and workers.
 
+After cluster bootstrap, deploy the GAIA workload with the required workflow profiles. The optional self-hosted Temporal server has a separate release, PostgreSQL stores and namespace. [Workflow GitOps examples](../../../../gitops/examples/workflows)
+
 This root provisions Azure CNI networking, an AKS cluster with workload identity and OIDC, and ACR with a scoped kubelet pull grant. Choose non-overlapping address ranges, VM capacity, the Azure region and your API-server operator IPv4. Use `names` to specify your own Azure names and `tags` for ownership and billing. Check the cluster and node resource group names are new. Run `terraform init`, then review and apply a saved plan with a private variables file.
 
 ```hcl
