@@ -2,12 +2,39 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
+// Hosted runners may make cached tools world-writable. Give the fixture
+// its own executable without changing the shared cache or the preflight.
+func installTestGo(t *testing.T) {
+	t.Helper()
+	installed, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	goroot, err := exec.CommandContext(t.Context(), installed, "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.ReadFile(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, filepath.Base(installed)), binary, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOROOT", strings.TrimSpace(string(goroot)))
+	t.Setenv("PATH", dir)
+}
+
 func TestPinnedGoRunsAcceptanceAfterPathChange(t *testing.T) {
+	installTestGo(t)
 	root := t.TempDir()
 	tool, err := resolveGo(root)
 	if err != nil {
