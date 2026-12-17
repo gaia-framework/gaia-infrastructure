@@ -6,6 +6,9 @@ spec:
     spec:
       containers:
         - name: api
+          # The example-app base supplies CPU and memory requests and limits.
+          resources:
+            requests: {ephemeral-storage: 128Mi}
           env:
             - {name: GAIA_MCP_CONFIG_PATH, value: /run/mcp/consumer-mcp.json}
             - {name: MCP_PRIVATE_ORIGINS, value: "http://mcp-fixture:8080"}

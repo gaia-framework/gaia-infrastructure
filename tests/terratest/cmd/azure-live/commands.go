@@ -19,6 +19,7 @@ import (
 type lab struct {
 	context.Context
 	root, work string
+	goExe      string
 	manifest
 	gatewayImage string
 	opts         options
@@ -135,8 +136,59 @@ func (l *lab) object(verb string, value any) error {
 	return l.command(bytes.NewReader(b), os.Stdout, "kubectl", verb, "-f", "-")
 }
 
+// Resolve once, before provisioning. An absolute path keeps later credentialed
+// tests independent of PATH changes and of the test module's working directory.
+func resolveGo(root string) (string, error) {
+	name, err := exec.LookPath("go")
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(name) {
+		return "", errors.New("use an absolute Go installation directory on PATH")
+	}
+	exe, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return "", err
+	}
+	repo, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(repo, exe); err == nil && filepath.IsLocal(rel) {
+		return "", errors.New("Go must be installed outside the repository")
+	}
+	if err := validateGoPath(exe); err != nil {
+		return "", err
+	}
+	return exe, nil
+}
+
+// Sticky directories such as /tmp protect owned entries.
+func worldWritable(mode fs.FileMode) bool {
+	return mode.Perm()&0002 != 0 && !(mode.IsDir() && mode&os.ModeSticky != 0)
+}
+
+func validateGoPath(exe string) error {
+	for p := exe; ; p = filepath.Dir(p) {
+		info, err := os.Stat(p)
+		if err != nil {
+			return err
+		}
+		if p == exe && !info.Mode().IsRegular() {
+			return errors.New("expected a regular Go executable")
+		}
+		// Windows uses ACLs instead of Unix permission bits.
+		if runtime.GOOS != "windows" && worldWritable(info.Mode()) {
+			return fmt.Errorf("unsafe world-writable Go installation path: %s", p)
+		}
+		if filepath.Dir(p) == p {
+			return nil
+		}
+	}
+}
+
 func (l *lab) test(names, timeout string, vars map[string]string) error {
-	cmd := exec.CommandContext(l.Context, "go", "test", "-count=1", "-v", "-timeout="+timeout, "-run", "^("+names+")$", ".")
+	cmd := exec.CommandContext(l.Context, l.goExe, "test", "-count=1", "-v", "-timeout="+timeout, "-run", "^("+names+")$", ".")
 	cmd.Dir = filepath.Join(l.root, "tests", "terratest")
 	cmd.Env = append(os.Environ(), "KUBECONFIG="+l.file("kube"))
 	for _, key := range []string{"INITIAL_OWNER_EMAIL", "INITIAL_OWNER_PASSWORD"} {

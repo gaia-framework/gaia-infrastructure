@@ -166,11 +166,15 @@ func launch(ctx context.Context, args []string) error {
 	if o.gitops != "" && o.gitops != "byo" && o.gitops != "managed" {
 		return errors.New("--gitops must be byo or managed")
 	}
+	l.goExe, err = resolveGo(root)
+	if err != nil {
+		return fmt.Errorf("locate Go for acceptance tests: %w", err)
+	}
 	l.owner, err = readOwner(o.backendEnv)
 	if err != nil {
 		return err
 	}
-	tools := []string{"go", "az", "terraform", "helm", "kubectl"}
+	tools := []string{"az", "terraform", "helm", "kubectl"}
 	if o.gitops != "" {
 		tools = append(tools, "cmctl")
 	}
