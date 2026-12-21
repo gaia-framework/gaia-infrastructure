@@ -9,7 +9,8 @@ A module is a reusable building block. A stack is a separately initialized Terra
 | Application Gateway for Containers | agc for Terraform-owned gateways; the ALB controller for managed gateways | The controller owns the managed gateway and its WAF binding. |
 | Workload identities | [managed-identity](modules/managed-identity) | One module handles standalone identities and optional OIDC federations. The consuming stack assigns roles on the resource that needs them. The cluster, kubelet, ALB controller and vault reader have different responsibilities. |
 | Personal Azure Computers | [hosted-computers](stacks/hosted-computers) | Dedicated guest network, outbound NAT, private gallery and scoped allocator. Choose a federated AKS service account or an existing certificate-backed principal. GAIA provisions the individual Computers. |
-| Registry, network, vault, WAF | acr, network, keyvault and waf child modules | Pass your own names, scopes and tags. A WAF policy can be shared or attached by its owning root. |
+| [New or existing container registry](registry.md) | acr, used by AKS and App Service | Keep Basic, opt into Premium with Private Link, or connect to an operator-owned registry. |
+| Network, vault, WAF | network, keyvault and waf child modules | Pass your own names, scopes and tags. A WAF policy can be shared or attached by its owning root. |
 | Container Apps, Event Grid MQTT, Managed Redis and other individual services | [services](stacks/services) | Set only the desired service objects. The Container App runs the operator's image and environment; a bot is one use. For an outbound bot keep one active receiver per platform token and use a scoped Bot Service credential. |
 
 For a persistent installation, [initialize Azure Blob remote state](remote-state.md) with a separate key for each environment and stack.
