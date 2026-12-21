@@ -37,7 +37,7 @@ registry = {
 
 ## Deploy and publish
 
-Follow the stack's apply steps. AKS uses the kubelet identity for image pulls. For [Argo CD](../../gitops/bootstrap), enable `argocd_registry_reader` for a separate federated chart reader. App Service uses a shared pull identity for both sites. Start with `enable_apps = false` until the images and database are ready.
+Follow the stack's apply steps. AKS uses the kubelet identity for image pulls. For [Argo CD](../../gitops/bootstrap), enable `argocd_registry_reader` for a separate federated chart reader. App Service uses a shared pull identity for both sites. For a fresh private [App Service deployment](stacks/appservice-postgres#provision-and-deploy), start with `precreate_apps = true` and `enable_apps = false`. This lets you configure networking and the database firewall before starting either container.
 
 For Private Link, the stack creates a dedicated endpoint subnet or uses the subnet supplied to the App Service stack. It links its own `privatelink.azurecr.io` zone to the workload VNet. Use a VNet without an existing link to that zone name. With custom DNS, forward the ACR private zone to a resolver that can see the link. Azure manages the registry and regional data records through the endpoint's DNS zone group. Review the extra regional data endpoints with the owner of a shared registry.
 

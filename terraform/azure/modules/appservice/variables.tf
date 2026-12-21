@@ -41,6 +41,13 @@ variable "vnet_image_pull_enabled" {
   nullable    = false
 }
 
+variable "enabled" {
+  description = "Allow the site to start. A disabled site retains its name, network integration and outbound IPs."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "pull_identity" {
   type = object({ id = string, client_id = string })
 }

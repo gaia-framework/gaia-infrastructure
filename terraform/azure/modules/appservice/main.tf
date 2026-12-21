@@ -3,6 +3,7 @@ resource "azurerm_linux_web_app" "app" {
   resource_group_name                            = var.resource_group_name
   location                                       = var.location
   service_plan_id                                = var.service_plan_id
+  enabled                                        = var.enabled
   https_only                                     = true
   ftp_publish_basic_authentication_enabled       = false
   webdeploy_publish_basic_authentication_enabled = false

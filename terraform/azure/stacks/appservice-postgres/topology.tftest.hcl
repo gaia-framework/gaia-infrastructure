@@ -31,7 +31,7 @@ run "external_plan" {
     error_message = "Both sites should consume the existing plan without creating another."
   }
   assert {
-    condition     = alltrue([for app in module.app : !app.vnet_image_pull_enabled && app.virtual_network_subnet_id == null])
+    condition     = alltrue([for app in module.app : app.enabled && !app.vnet_image_pull_enabled && app.virtual_network_subnet_id == null])
     error_message = "Reusing a plan alone must not change either site's network or image routing."
   }
 }

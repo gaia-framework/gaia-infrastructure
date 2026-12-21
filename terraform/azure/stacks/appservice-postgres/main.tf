@@ -88,7 +88,8 @@ module "app" {
   vnet_image_pull_enabled         = var.registry.private_access
 
   source              = "../../modules/appservice"
-  for_each            = var.enable_apps ? toset(["api", "web"]) : toset([])
+  for_each            = var.enable_apps || var.precreate_apps ? toset(["api", "web"]) : toset([])
+  enabled             = var.enable_apps
   name                = each.key == "api" ? local.api : local.web
   resource_group_name = azurerm_resource_group.test.name
   location            = local.app_region
@@ -129,5 +130,7 @@ module "app" {
     VITE_API_BASE_URL  = "https://${local.api}.azurewebsites.net"
     VITE_API_BASE_PATH = "/api/v1"
   }, var.web_settings)
-  depends_on = [azurerm_role_assignment.pull]
+  # When firewall rules and site activation share a plan, wait for the rules
+  # as well as the pull grant. The database hostname alone has no such edge.
+  depends_on = [azurerm_role_assignment.pull, module.db]
 }

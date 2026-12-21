@@ -12,6 +12,35 @@ variables {
   enable_apps       = true
 }
 
+run "precreate_private_sites" {
+  command = plan
+  variables {
+    registry       = { private_access = true }
+    precreate_apps = true
+    enable_apps    = false
+  }
+  assert {
+    condition = (
+      length(module.app) == 2 &&
+      alltrue([for app in module.app : !app.enabled && app.vnet_image_pull_enabled])
+    )
+    error_message = "Prepare both sites with private image routing before either container starts."
+  }
+}
+
+run "start_precreated_sites" {
+  command = plan
+  variables {
+    registry       = { private_access = true }
+    precreate_apps = true
+    app_egress_ips = ["192.0.2.11"]
+  }
+  assert {
+    condition     = length(module.app) == 2 && alltrue([for app in module.app : app.enabled && app.vnet_image_pull_enabled])
+    error_message = "Enabling precreated sites must preserve private image routing on both."
+  }
+}
+
 run "private_images" {
   command = plan
   variables {
@@ -29,7 +58,7 @@ run "private_images" {
     error_message = "Create separate private endpoint and app integration subnets in the app region."
   }
   assert {
-    condition     = length(module.app) == 2 && alltrue([for app in module.app : app.vnet_image_pull_enabled])
+    condition     = length(module.app) == 2 && alltrue([for app in module.app : app.enabled && app.vnet_image_pull_enabled])
     error_message = "Both App Service sites must pull their images over the VNet."
   }
 }

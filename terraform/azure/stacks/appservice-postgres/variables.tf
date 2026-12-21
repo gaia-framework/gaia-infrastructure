@@ -47,9 +47,18 @@ variable "api_image" { type = string }
 
 variable "web_image" { type = string }
 
+variable "precreate_apps" {
+  description = "Provision both sites disabled while enable_apps is false, so networking and database firewall rules can be prepared before first startup."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "enable_apps" {
-  type    = bool
-  default = false
+  description = "Start both sites. When false, sites exist only if precreate_apps is true."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "app_egress_ips" {

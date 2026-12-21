@@ -34,12 +34,10 @@ For a private registry, publish from a runner with network access and private DN
 
 1. Sign in to Azure, choose a region with App Service and PostgreSQL capacity, and register Microsoft.Web, Microsoft.ContainerRegistry, Microsoft.ManagedIdentity and Microsoft.DBforPostgreSQL. Use a fresh deployment directory or a separate remote state key.
 2. Create an operator-owned tfvars file using the example below. Choose your own globally unique suffix, optional `names`, region, tags, operator public IPv4, and image references. In private inputs, supply `db_admin_password` and `api_settings` for **your application version**. Include its authentication signing and encryption keys, email sign-in/bootstrap settings for an initial owner and a separate runtime `POSTGRES_PASSWORD`. Get those values from your application's installation procedure or secret manager. Supply a matching runtime role through `runtime_login` (default `gaia`). Supply persistent object storage appropriate to your deployment if users will keep uploads.
-3. From this directory run `terraform init`, `terraform plan -var-file=/private/site.tfvars -out=/private/site.plan`, review the plan and apply it with `terraform apply /private/site.plan`. Leave `enable_apps = false` for this first pass. Source your API and frontend images from your own builds or an accessible release. Push or import them into the registry named by `terraform output -raw registry_hostname`. Verify that the destination manifest digests match the source.
+3. Leave `enable_apps = false` for the first apply. **For a new private deployment, set `precreate_apps = true` as well.** This provisions both sites disabled with their VNet attached. The default (`precreate_apps = false`) waits to create sites until you enable them. From this directory run `terraform init`, then `terraform plan -var-file=/private/site.tfvars -out=/private/site.plan`. Review and apply the saved plan with `terraform apply /private/site.plan`. Source your API and frontend images from your own builds or an accessible release. Push or import them into the registry named by `terraform output -raw registry_hostname`. Verify that the destination manifest digests match the source.
 4. Prepare the fresh database using the steps below. If Azure selected an availability zone and Terraform proposes clearing it, set `postgres_zone` to the assigned value before applying. Check it with `az postgres flexible-server show --resource-group "$GROUP" --name "$SERVER" --query availabilityZone -o tsv`.
-5. Set `enable_apps = true`, plan and apply again. Use `terraform output -json api_outbound_ips` as the value of `app_egress_ips` and apply the firewall update. App readiness can take several minutes while these discrete rules propagate. Review outbound IPs again if you change plans or scale. `site_allowed_cidrs` controls access to both sites and SCM. It defaults to your operator address. Configure your production ingress and SCM policy deliberately before opening the sites to users.
-6. Check the API’s `/health/ready`, the frontend’s `/health` and its runtime API address. The example frontend uses `REACT_APP_API_BASE_URL` and `REACT_APP_API_BASE_PATH` in `web_settings`. With the example API and a synthetic owner, run the [application approval test](../../../../tests/terratest/README.md#application-approval) using `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` in the process environment. This signs in, saves a conversation and approves one deterministic app-owned tool call.
-
-During initial VNet integration, an image pull may log `VNETFailure` before Azure retries. Verify a successful pull and HTTP response for **both** sites. If failures persist, verify subnet integration, image pull routing, private DNS and the pull role before changing any access policy.
+5. **With precreated sites**, read `terraform output -json api_outbound_ips`, copy the nonempty list into `app_egress_ips` and apply the firewall rules while both sites remain disabled. Then set `enable_apps = true` and apply a new plan. The existing sites should update in place. **With the default sequence**, first enable and apply the sites, then collect the IPs and apply the firewall change. The API may have to retry startup until the rules propagate.
+6. [Verify both sites](#verify-both-sites) before directing traffic to them. For the example API, run the [application approval test](../../../../tests/terratest/README.md#application-approval) with a synthetic owner’s `INITIAL_OWNER_EMAIL` and `INITIAL_OWNER_PASSWORD` in the process environment. This signs in, saves a conversation and approves one deterministic app-owned tool call.
 
 ```hcl
 subscription_id = "<subscription-id>"
@@ -50,11 +48,31 @@ api_image       = "apps/api:<immutable-release>"
 web_image       = "apps/web:<immutable-release>"
 tags            = { application = "gaia", environment = "evaluation" }
 enable_apps     = false
-web_settings = {
-  REACT_APP_API_BASE_URL  = "https://gaia-api-example1234.azurewebsites.net"
-  REACT_APP_API_BASE_PATH = "/api/v1"
-}
 ```
+
+Review outbound IPs again after scaling or changing plans. The `site_allowed_cidrs` list restricts both sites and their SCM endpoints to the operator by default. Review inbound access before directing traffic to the sites.
+
+**Existing installations** can keep `enable_apps = true`. Setting both flags to false removes the sites. Use the staged sequence on a fresh stack only.
+
+### Verify both sites
+
+From an allowed address, run `terraform output sites`. Set `API_HOST` and `WEB_HOST` to the returned `api` and `web` hostnames without a scheme. This shell check requires HTTP 200 and retries transient startup failures for up to ten minutes per site.
+
+```sh
+check_site() {
+  status=$(curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}' \
+    --connect-timeout 5 --max-time 20 --retry 40 --retry-delay 15 --retry-max-time 600 "$1") || return 1
+  test "$status" = 200
+}
+
+check_site "https://${API_HOST:?}/health/ready" &&
+  check_site "https://${WEB_HOST:?}/health" &&
+  curl --fail --silent --show-error "https://$WEB_HOST/env-config.js"
+```
+
+Check that the frontend reports the intended API origin and path. The stock image uses `VITE_API_BASE_URL` and `VITE_API_BASE_PATH`. The site's `API_URL` must resolve from the frontend container when Nginx starts.
+
+On a new plan, Azure may report `VNETFailure` while attaching a worker to the subnet **before the first image pull**. Check [App Service startup status](https://azure.github.io/AppService/2026/06/01/sitestatus.html) for a subsequent successful start. For persistent failures, check the integration subnet and [VNet image routing](https://learn.microsoft.com/azure/app-service/configure-vnet-integration-routing#container-image-pull), then private DNS and the registry pull role. If only the API is unready after the image starts, check the PostgreSQL rules and migrations. Keep the registry private during diagnosis.
 
 ### Migrate the database
 
