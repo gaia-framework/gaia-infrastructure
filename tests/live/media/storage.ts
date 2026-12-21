@@ -3,14 +3,31 @@ import { Agent } from "node:https";
 import assert from "node:assert/strict";
 import type { createRequire } from "node:module";
 
-export async function recordingStore(require: ReturnType<typeof createRequire>, required: (name: string) => string) {
-  const bucket = required("REALTIME_MEDIA_STAGING_BUCKET");
-  const provider = required("REALTIME_MEDIA_STAGING_PROVIDER");
+type MediaSettings = {
+  stagingProvider: "s3" | "azure";
+  staging: {
+    bucketOrContainer: string;
+    accountName: string;
+    accountKey: string;
+    endpoint: string;
+    region: string;
+    forcePathStyle: boolean;
+    accessKey: string;
+    secretKey: string;
+  };
+};
+
+export async function recordingStore(
+  require: ReturnType<typeof createRequire>,
+  { stagingProvider: provider, staging: settings }: MediaSettings,
+  required: (name: string) => string,
+) {
+  const bucket = settings.bucketOrContainer;
   if (provider === "azure") {
     const { BlobServiceClient, StorageSharedKeyCredential } = require("@azure/storage-blob");
-    const account = required("REALTIME_MEDIA_STAGING_ACCOUNT_NAME");
+    const account = settings.accountName;
     assert(/^[a-z0-9]{3,24}$/.test(account), "Invalid storage account name");
-    const credentials = new StorageSharedKeyCredential(account, required("REALTIME_MEDIA_STAGING_ACCOUNT_KEY"));
+    const credentials = new StorageSharedKeyCredential(account, settings.accountKey);
     const container = new BlobServiceClient("https://" + account + ".blob.core.windows.net", credentials).getContainerClient(bucket);
     return {
       async read(key: string): Promise<Buffer> {
@@ -30,15 +47,15 @@ export async function recordingStore(require: ReturnType<typeof createRequire>, 
   assert.equal(provider, "s3");
   const { S3Client, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } = require("@aws-sdk/client-s3");
   const { NodeHttpHandler } = require("@smithy/node-http-handler");
-  const staging = new URL(required("REALTIME_MEDIA_STAGING_ENDPOINT"));
+  const staging = new URL(settings.endpoint);
   const tls = { ca: await readFile(required("MEDIA_TEST_CA_FILE")), servername: staging.hostname };
   if (process.env.MEDIA_TEST_S3_FORWARD_PORT) {
     staging.hostname = "127.0.0.1";
     staging.port = process.env.MEDIA_TEST_S3_FORWARD_PORT;
   }
   const storage = new S3Client({
-    endpoint: staging.href, region: required("REALTIME_MEDIA_STAGING_REGION"), forcePathStyle: true,
-    credentials: { accessKeyId: required("REALTIME_MEDIA_STAGING_ACCESS_KEY"), secretAccessKey: required("REALTIME_MEDIA_STAGING_SECRET_KEY") },
+    endpoint: staging.href, region: settings.region, forcePathStyle: settings.forcePathStyle,
+    credentials: { accessKeyId: settings.accessKey, secretAccessKey: settings.secretKey },
     requestHandler: new NodeHttpHandler({ httpsAgent: new Agent(tls) }),
   });
   return {

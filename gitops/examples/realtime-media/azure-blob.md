@@ -49,13 +49,15 @@ python3 "$MEDIA/prepare.py" --storage azure-blob \
   --viewer-url "wss://$MEDIA_HOST" --whip-url "https://$MEDIA_HOST/whip" \
   --webhook-url "$GAIA_WEBHOOK_URL"
 kubectl --context "$CONTEXT" apply --server-side -k "$PRIVATE"
-kubectl --context "$CONTEXT" -n "$NS" apply -k "$MEDIA/base"
+kubectl --context "$CONTEXT" -n "$NS" apply -k "$MEDIA/azure-blob-tls"
 kubectl --context "$CONTEXT" -n "$NS" rollout status deployment/media-egress
 ```
 
-Deliver the generated `media-backend` Secret to the GAIA API and media workers using `envFrom`. Azure uses the standard TLS trust store. The base contains LiveKit, Ingress, Egress and their private Redis. For SeaweedFS instead, use the [default installation and its CA mount](README.md#install).
+Follow [Connect GAIA](README.md#connect-gaia) to deliver the generated `media-backend` Secret, API client label and `media-api-trust` mount. Apply the signaling proxy label described in [Choose the private connection](README.md#choose-the-private-livekit-api-connection). The private CA secures the LiveKit API. Azure Blob uses the standard TLS trust store. The base contains LiveKit, Ingress, Egress and their private Redis. For SeaweedFS instead, use the [default installation and its CA mount](README.md#install).
 
-For an **existing** media deployment, keep the LiveKit API keys, Redis credentials, grants and public endpoints. Finish active jobs and let imports drain. Change just `REALTIME_MEDIA_STAGING_PROVIDER=azure`, `REALTIME_MEDIA_STAGING_ACCOUNT_NAME`, `REALTIME_MEDIA_STAGING_ACCOUNT_KEY` and `REALTIME_MEDIA_STAGING_BUCKET` in the backend secret, remove obsolete S3 settings and roll the API and media workers. The key goes to Egress as part of the job request.
+The generator also accepts the key from `REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY` or the previous `REALTIME_MEDIA_STAGING_ACCOUNT_KEY` input. Different values require an explicit key file or removal of the stale variable. New Secrets use the current names.
+
+For an **existing** media deployment, [upgrade the setting names](README.md#upgrade-an-existing-installation) and keep the LiveKit API keys, Redis credentials, grants and public endpoints. Finish active jobs and let imports drain. Change just `REALTIME_MEDIA_TEMP_STORAGE_PROVIDER=azure`, `REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME`, `REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY` and `REALTIME_MEDIA_TEMP_STORAGE_BUCKET` in the backend secret, remove obsolete S3 settings and roll the API and media workers. The key goes to Egress as part of the job request.
 
 ## Verify and retire
 

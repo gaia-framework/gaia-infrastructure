@@ -23,13 +23,49 @@ mqtt = {
 }
 ```
 
-For private ACR set `container_app.registry` to an object with `hostname` and `id`. The stack grants the app identity AcrPull on that registry. For application secrets, use `key_vault_secrets` entries with the environment variable name in `env` and the Key Vault secret URI in `uri`. List the permitted Azure secret or vault resource IDs in `secret_read_scopes` to grant the app identity read access. Use a secret-level scope when the app needs a single secret. The environment must also have a network route permitted by the vault firewall.
+For an authenticated pull from [Azure Container Registry](../../README.md#container-registry-access), set `container_app.registry` to an object with `hostname` and `id`. The stack grants the app identity `AcrPull` on that registry. This assumes registry-wide RBAC. A registry using [ABAC repository permissions](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-abac-repository-permissions) needs a separate repository reader grant before the first pull. The environment also needs network access to the registry.
+
+For application secrets, use `key_vault_secrets` entries with the environment variable name in `env` and the Key Vault secret URI in `uri`. List the permitted Azure secret or vault resource IDs in `secret_read_scopes` to grant the app identity read access. Use a secret-level scope when the app needs a single secret. The environment must also have a network route permitted by the vault firewall.
 
 Register the providers for the options you enable, including Microsoft.App, Microsoft.KeyVault, Microsoft.EventGrid, Microsoft.Insights or Microsoft.Network. Run `terraform init`, `terraform plan -var-file=/private/services.tfvars -out=/private/services.plan`, review, then `terraform apply /private/services.plan`. Make each service’s application-level check separately. A WAF policy without a binding does not filter traffic, and provisioning an MQTT namespace does not pair a device.
 
 Keep other stacks’ resources outside this group's lifecycle. To remove a rehearsal, review and apply a saved destroy plan scoped to this root. Azure Key Vault may still appear in the list of soft-deleted vaults during its retention period.
 
-For a polling bot with no inbound HTTP endpoint, set container_app.enable_ingress to false. The default replica floor and ceiling are both one. Webhook receivers need ingress and a reachable authenticated route.
+## Container App client certificates
+
+Existing configurations need no change. Ingress is internal by default. For a polling bot, set `container_app.enable_ingress = false` and omit `client_certificate_mode`. The default minimum and maximum replica counts are both one. Webhook receivers need a reachable authenticated route. Check that the sender can present a certificate before requiring one.
+
+For an HTTP service that accepts requests from other apps in its environment, add the certificate policy inside `container_app`. Set `external = true` only if callers outside that environment need access.
+
+```hcl
+container_app = {
+  name                    = "my-service"
+  environment             = "my-environment"
+  identity                = "my-service-identity"
+  image                   = "registry.example.com/my-service:1.0.0"
+  target_port             = 8080
+  client_certificate_mode = "require"
+}
+```
+
+| Mode | What the HTTP ingress does |
+| --- | --- |
+| Omitted or `"ignore"` | Accepts clients without a certificate and drops client certificates before forwarding. |
+| `"accept"` | Forwards a client certificate when present and also allows requests without one. |
+| `"require"` | Rejects requests missing a certificate and forwards the presented certificate to the application. |
+
+The [Container App module](../../modules/containerapp) accepts the same argument directly. Omit it for raw TCP. [Ingress changes](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to) affect every revision of the app. Start with `"accept"` to verify clients, then switch to `"require"` when ready.
+
+**Verify caller identity in your application.** Azure terminates TLS at its proxy. Trust `X-Forwarded-Client-Cert` only from that ingress and [validate the certificate](https://learn.microsoft.com/en-us/azure/container-apps/mtls), including trust chain, validity and allowed identity. Test a request with no certificate, an untrusted certificate and an approved certificate. With `"require"`, ingress must block the first, the application must deny the second and the approved client should reach its authorized route.
+
+For a disposable deployment, set `CHECK_URL` to an HTTPS route that checks client identity. Use the app's stable ingress FQDN from Azure after the new revision is ready. The existing `container_hostname` output identifies a specific revision and can still point at the previous one during rollout. Supply paths to a test certificate and key in `CLIENT_CERT` and `CLIENT_KEY`. Run from a peer in the same environment for internal ingress. Use a fresh connection for each request.
+
+```sh
+curl --fail --silent --show-error "$CHECK_URL"
+curl --fail --silent --show-error --cert "$CLIENT_CERT" --key "$CLIENT_KEY" "$CHECK_URL"
+```
+
+Repeat the second command with the untrusted pair. Confirm which requests reach the app and compare the verified client identity with the expected one. Avoid logging certificate headers or private keys. The first command should fail at the TLS handshake or ingress under `"require"`. To stop forwarding certificates, set `"ignore"` or remove the setting and reapply.
 
 ## Send MQTT diagnostics to Log Analytics
 

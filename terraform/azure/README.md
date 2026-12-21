@@ -17,6 +17,14 @@ For a persistent installation, [initialize Azure Blob remote state](remote-state
 
 The AKS, App Service and services roots each own their own state. Never import the same Azure object into two states. Existing IDs are supported where documented by each stack or module. Use a new root with individual modules when your ownership or network topology differs. App Service plans, ACR and AKS are not prerequisites for the local deployment.
 
+### Container registry access
+
+By default, the AKS and App Service stacks create a Basic Azure Container Registry (ACR) with a publicly reachable endpoint. Pulls require authentication. The admin account is disabled and Basic does not support [anonymous pulls](https://learn.microsoft.com/en-us/azure/container-registry/anonymous-pull-access). The stack grants `AcrPull` to the AKS kubelet or App Service pull identity on that registry. Publishers need separate push permissions.
+
+For an existing registry, check its [role assignment mode](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-abac-repository-permissions). Use `AcrPull` for RBAC-only registries and `Container Registry Repository Reader` to pull images from ABAC-enabled registries. The [services stack](stacks/services) grants a Container App `AcrPull` when you supply a registry. For ABAC, grant the reader role separately.
+
+Private access through [Azure Private Link for ACR](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-private-endpoints) requires Premium, a private endpoint and DNS. Before disabling public access, verify that publishers and workloads can reach both the registry and its data endpoints over the private network. For App Service, check image pulls from both the API and web app.
+
 ### Azure Files for Azure Container Instances
 
 GAIA can run one-shot `execute_runtime` jobs on Azure Container Instances (ACI). This optional runtime needs an Azure Files account and a protected subnet. GAIA creates a share for each execution, collects its outputs and removes the share during cleanup. For subnet and storage requirements, see [multi-instance deployment](https://github.com/gaia-framework/gaia-framework/blob/HEAD/docs/docs/deployment/multi-instance.md).
