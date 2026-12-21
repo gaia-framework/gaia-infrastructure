@@ -18,9 +18,11 @@ The AKS, App Service and services roots each own their own state. Never import t
 
 ### Container registry access
 
-The AKS and App Service stacks provision a Basic Azure Container Registry (ACR) with a publicly reachable endpoint. The admin account is disabled and [anonymous pulls](https://learn.microsoft.com/en-us/azure/container-registry/anonymous-pull-access) are unavailable on Basic. The AKS kubelet or App Service pull identity gets `AcrPull`. Publishers need their own authenticated push access. The [services stack](stacks/services) can grant a Container App access to an existing registry.
+By default, the AKS and App Service stacks create a Basic Azure Container Registry (ACR) with a publicly reachable endpoint. Pulls require authentication. The admin account is disabled and Basic does not support [anonymous pulls](https://learn.microsoft.com/en-us/azure/container-registry/anonymous-pull-access). The stack grants `AcrPull` to the AKS kubelet or App Service pull identity on that registry. Publishers need separate push permissions.
 
-If you need private-only access, design the registry network before deploying. [Azure Private Link for ACR](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-private-endpoints) requires Premium, private endpoints and DNS. Ensure both publishers and consumers can reach the registry and data endpoints, including the App Service image pull path. Disabling public access alone would break the supplied stacks.
+For an existing registry, check its [role assignment mode](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-abac-repository-permissions). Use `AcrPull` for RBAC-only registries and `Container Registry Repository Reader` to pull images from ABAC-enabled registries. The [services stack](stacks/services) grants a Container App `AcrPull` when you supply a registry. For ABAC, grant the reader role separately.
+
+Private access through [Azure Private Link for ACR](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-private-endpoints) requires Premium, a private endpoint and DNS. Before disabling public access, verify that publishers and workloads can reach both the registry and its data endpoints over the private network. For App Service, check image pulls from both the API and web app.
 
 ### Azure Files for Azure Container Instances
 
