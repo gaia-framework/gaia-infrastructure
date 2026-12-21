@@ -13,7 +13,10 @@ resource "azurerm_resource_group" "test" {
       error_message = "Set names.registry only when creating a registry. Omit it when using registry.existing_id."
     }
     precondition {
-      condition     = var.registry.existing_id == null || try(lower(split("/", var.registry.existing_id)[4]) != lower(local.nodes_rg), false)
+      condition = var.registry.existing_id == null ? true : !startswith(
+        lower(var.registry.existing_id),
+        lower("/subscriptions/${var.subscription_id}/resourceGroups/${local.nodes_rg}/")
+      )
       error_message = "Keep an existing registry outside the AKS-managed node resource group."
     }
   }

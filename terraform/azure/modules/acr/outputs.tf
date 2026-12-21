@@ -4,7 +4,10 @@ output "id" {
   # Keep dependencies on the consumer group and network off the metadata read.
   # Otherwise a tag change can defer the read and replace the pull grants.
   precondition {
-    condition     = !local.existing || try(lower(split("/", var.existing_id)[4]) != lower(var.resource_group_name), false)
+    condition = local.existing ? !startswith(
+      lower(var.existing_id),
+      lower("/subscriptions/${data.azurerm_client_config.consumer[0].subscription_id}/resourceGroups/${var.resource_group_name}/")
+    ) : true
     error_message = "Keep an existing registry outside the resource group this stack owns and deletes."
   }
   precondition {

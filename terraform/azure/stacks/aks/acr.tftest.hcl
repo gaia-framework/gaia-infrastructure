@@ -1,4 +1,8 @@
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = { subscription_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }
+  }
+}
 mock_provider "azapi" {}
 
 variables {
@@ -75,13 +79,29 @@ run "reject_registry_in_workload_group" {
   command = plan
   module { source = "../../modules/acr" }
   variables {
-    existing_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/EXAMPLE-STACK/providers/Microsoft.ContainerRegistry/registries/sharedimages"
+    existing_id = "/subscriptions/AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA/resourceGroups/EXAMPLE-STACK/providers/Microsoft.ContainerRegistry/registries/sharedimages"
   }
   override_data {
     target = data.azapi_resource.existing
     values = { output = { properties = { loginServer = "sharedimages-abc123.azurecr.io", publicNetworkAccess = "Enabled", roleAssignmentMode = "LegacyRegistryPermissions" } } }
   }
   expect_failures = [output.id]
+}
+
+run "same_group_name_in_another_subscription" {
+  command = plan
+  module { source = "../../modules/acr" }
+  variables {
+    existing_id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/EXAMPLE-STACK/providers/Microsoft.ContainerRegistry/registries/sharedimages"
+  }
+  override_data {
+    target = data.azapi_resource.existing
+    values = { output = { properties = { loginServer = "sharedimages.azurecr.io", publicNetworkAccess = "Enabled", roleAssignmentMode = "LegacyRegistryPermissions" } } }
+  }
+  assert {
+    condition     = output.id == var.existing_id && length(azurerm_container_registry.this) == 0
+    error_message = "Only the workload subscription's group is owned by this stack."
+  }
 }
 
 run "reject_missing_private_network" {

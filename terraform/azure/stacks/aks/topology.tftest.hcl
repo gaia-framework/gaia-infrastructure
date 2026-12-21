@@ -80,6 +80,35 @@ run "existing_private_registry" {
   }
 }
 
+run "reject_registry_in_node_group" {
+  command = plan
+  variables {
+    names    = { nodes_rg = "example-nodes" }
+    registry = { existing_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/EXAMPLE-NODES/providers/Microsoft.ContainerRegistry/registries/sharedcharts" }
+  }
+  override_data {
+    target = module.images.data.azapi_resource.existing
+    values = { output = { properties = { loginServer = "sharedcharts.azurecr.io", publicNetworkAccess = "Enabled", roleAssignmentMode = "LegacyRegistryPermissions" } } }
+  }
+  expect_failures = [azurerm_resource_group.test]
+}
+
+run "same_node_group_name_in_another_subscription" {
+  command = plan
+  variables {
+    names    = { nodes_rg = "example-nodes" }
+    registry = { existing_id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/EXAMPLE-NODES/providers/Microsoft.ContainerRegistry/registries/sharedcharts" }
+  }
+  override_data {
+    target = module.images.data.azapi_resource.existing
+    values = { output = { properties = { loginServer = "sharedcharts.azurecr.io", publicNetworkAccess = "Enabled", roleAssignmentMode = "LegacyRegistryPermissions" } } }
+  }
+  assert {
+    condition     = azurerm_role_assignment.pull.scope == var.registry.existing_id
+    error_message = "Only the AKS subscription's node group belongs to this cluster."
+  }
+}
+
 run "invalid_registry_subnet" {
   command = plan
   variables {

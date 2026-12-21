@@ -9,6 +9,11 @@ locals {
   registry_id = local.existing ? data.azapi_resource.existing[0].resource_id : azurerm_container_registry.this[0].id
 }
 
+# The consumer's subscription can differ from the registry owner's subscription.
+data "azurerm_client_config" "consumer" {
+  count = local.existing ? 1 : 0
+}
+
 # Read management-plane metadata only. Do not list the owner's admin credentials.
 data "azapi_resource" "existing" {
   count       = local.existing ? 1 : 0
