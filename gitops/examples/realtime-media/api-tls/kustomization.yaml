@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [network-policy.yaml]
+configMapGenerator:
+  - name: media-api-proxy
+    files: [default.conf=proxy.conf]
+patches:
+  - path: proxy.yaml
+  - target: {kind: Service, name: media-livekit}
+    patch: |-
+      - op: add
+        path: /spec/ports/-
+        value: {name: api-tls, port: 8443, targetPort: api-tls}

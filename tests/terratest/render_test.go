@@ -164,6 +164,15 @@ func TestOperatorOverlays(t *testing.T) {
 	core := render(base + "base")
 	has(core, "name: media-ingress", "name: media-egress", "name: media-redis-access", "hostPort: 7882")
 	require.NotContains(t, core, "name: media-seaweedfs")
+	for _, profile := range []string{"seaweedfs-tls", "azure-blob-tls"} {
+		secured := render(base + profile)
+		has(secured, "name: media-livekit-access", "name: api-tls", "secretName: media-api-tls",
+			"gaiaframework.com/media-api-client:", "gaiaframework.com/media-signaling-proxy:",
+			"port: 8443", "port: 7881", "port: 7882", "proxy_pass http://127.0.0.1:7880")
+		require.NotContains(t, secured, "type: LoadBalancer")
+		require.NotContains(t, secured, "type: NodePort")
+	}
+	require.NotContains(t, core, "name: media-api-tls")
 	staged := render(base + "seaweedfs")
 	docs := strings.Split(staged, "---")
 	found := false
