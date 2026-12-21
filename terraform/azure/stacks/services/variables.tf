@@ -56,6 +56,7 @@ variable "container_app" {
     target_port             = optional(number, 80)
     external                = optional(bool, false)
     enable_ingress          = optional(bool, true)
+    client_certificate_mode = optional(string)
     env                     = optional(map(string), {})
     key_vault_secrets       = optional(map(object({ env = string, uri = string })), {})
     secret_read_scopes      = optional(set(string), [])

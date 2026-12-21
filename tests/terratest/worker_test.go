@@ -35,7 +35,7 @@ func TestOutboundWorker(t *testing.T) {
 	sub := variable(t, "GAIA_TEST_SUBSCRIPTION")
 	group := variable(t, "GAIA_WORKER_GROUP")
 	app := variable(t, "GAIA_WORKER_APP")
-	cred, err := azidentity.NewAzureCLICredential(nil)
+	cred, err := azidentity.NewAzureCLICredential(&azidentity.AzureCLICredentialOptions{Subscription: sub})
 	require.NoError(t, err)
 	clients, err := aca.NewClientFactory(sub, cred, nil)
 	require.NoError(t, err)
