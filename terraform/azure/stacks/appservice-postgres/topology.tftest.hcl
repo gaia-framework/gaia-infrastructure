@@ -27,10 +27,11 @@ run "authenticated_basic_registry" {
   }
   assert {
     condition = (
-      azurerm_container_registry.this.sku == "Basic" &&
-      azurerm_container_registry.this.admin_enabled == false &&
-      azurerm_container_registry.this.anonymous_pull_enabled != true &&
-      azurerm_container_registry.this.public_network_access_enabled != false
+      length(azurerm_container_registry.this[*]) == 1 &&
+      alltrue([for registry in azurerm_container_registry.this[*] :
+        registry.sku == "Basic" && !registry.admin_enabled &&
+        registry.anonymous_pull_enabled != true && registry.public_network_access_enabled != false
+      ])
     )
     error_message = "The shared Basic registry must remain reachable and require authenticated pulls without an admin account."
   }
