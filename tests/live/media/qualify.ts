@@ -47,21 +47,22 @@ const settings = backend.realtimeMedia;
 assert(settings.enabled && settings.provider === "livekit", "Enable the LiveKit realtime media provider");
 assert.equal(settings.stagingProvider, requiredEnv("REALTIME_MEDIA_TEMP_STORAGE_PROVIDER"));
 assert.equal(settings.staging.bucketOrContainer, requiredEnv("REALTIME_MEDIA_TEMP_STORAGE_BUCKET"));
+const apiUrl = new URL(settings.apiUrl);
+assert(apiUrl.pathname === "/", "The LiveKit SDK sends requests to /twirp/ at the host root. Remove the API path prefix.");
 if (env.MEDIA_TEST_API_FORWARD_PORT) {
   const port = env.MEDIA_TEST_API_FORWARD_PORT;
   assert(/^\d+$/.test(port) && Number(port) > 0 && Number(port) <= 65535, "Invalid API forward port");
   assert(!env.MEDIA_TEST_API_URL, "Select just one API forward");
-  const api = new URL(settings.apiUrl);
-  assert.equal(api.protocol, "https:", "Use MEDIA_TEST_API_FORWARD_PORT with a TLS endpoint");
+  assert.equal(apiUrl.protocol, "https:", "Use MEDIA_TEST_API_FORWARD_PORT with a TLS endpoint");
   const { Agent, Pool, buildConnector, setGlobalDispatcher }: typeof import("undici") = require("undici");
   const connect = buildConnector({ ca: await readFile(requiredEnv("MEDIA_TEST_CA_FILE")) });
   // The LiveKit SDK uses fetch. Forward only its API origin and retain SNI and certificate verification.
   setGlobalDispatcher(new Agent({
     factory(origin) {
-      if (new URL(origin).origin !== api.origin) return new Pool(origin);
+      if (new URL(origin).origin !== apiUrl.origin) return new Pool(origin);
       return new Pool(origin, {
         connect(options, callback) {
-          connect({ ...options, hostname: "127.0.0.1", port, servername: api.hostname }, callback);
+          connect({ ...options, hostname: "127.0.0.1", port, servername: apiUrl.hostname }, callback);
         },
       });
     },
@@ -71,7 +72,7 @@ if (env.MEDIA_TEST_API_FORWARD_PORT) {
   assert(forward.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(forward.hostname)
     && !forward.username && !forward.password && forward.pathname === "/" && !forward.search && !forward.hash,
     "MEDIA_TEST_API_URL must be a loopback HTTP port forward");
-  assert.equal(new URL(settings.apiUrl).protocol, "http:", "Use MEDIA_TEST_API_FORWARD_PORT for TLS");
+  assert.equal(apiUrl.protocol, "http:", "Use MEDIA_TEST_API_FORWARD_PORT for TLS");
   settings.apiUrl = forward.origin;
 }
 if (process.argv.includes("--check-config")) {

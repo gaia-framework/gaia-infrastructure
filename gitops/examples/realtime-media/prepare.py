@@ -179,7 +179,7 @@ def main():
     p.add_argument("--webhook-url", required=True)
     p.add_argument(
         "--livekit-api-url",
-        help="Use an operator-managed HTTPS endpoint or the original mesh-protected cluster service instead of generating API TLS",
+        help="Use a private HTTPS origin (scheme, host and optional port) or the original mesh-protected cluster service",
     )
     p.add_argument("--storage", choices=["seaweedfs", "azure-blob"], default="seaweedfs")
     p.add_argument("--azure-account")
@@ -207,8 +207,10 @@ def main():
     issue_api_certificate = args.livekit_api_url is None
     api_url = f"https://{service}:8443" if issue_api_certificate else args.livekit_api_url
     api = endpoint(p, api_url, {"https", "http"})
+    if api.path not in ("", "/"):
+        p.error("Supply a LiveKit API origin without a path prefix. The SDK sends requests to /twirp/ at the host root.")
     if api.scheme == "http":
-        if api.hostname != service or api.port != 7880 or api.path not in ("", "/"):
+        if api.hostname != service or api.port != 7880:
             p.error("HTTP is restricted to the original LiveKit service on port 7880 in this namespace")
         print("Using the original cluster HTTP API. Protect transport with an encrypted service mesh.")
     out = args.directory.resolve()

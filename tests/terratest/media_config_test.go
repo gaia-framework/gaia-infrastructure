@@ -51,6 +51,9 @@ func TestMediaConfiguration(t *testing.T) {
 		{"operator TLS", []string{"--livekit-api-url", "https://private.example.com"}, []string{
 			"API_URL=https://private.example.com", "ALLOW_INSECURE_CLUSTER_ENDPOINTS=false",
 		}},
+		{"operator TLS with port and root slash", []string{"--livekit-api-url", "https://private.example.com:9443/"}, []string{
+			"API_URL=https://private.example.com:9443/", "ALLOW_INSECURE_CLUSTER_ENDPOINTS=false",
+		}},
 		{"cluster webhook", []string{"--webhook-url", "http://app.media.svc:3001/webhook"}, []string{
 			"API_URL=https://media-livekit.media.svc:8443", "ALLOW_INSECURE_CLUSTER_ENDPOINTS=true",
 		}},
@@ -100,6 +103,8 @@ func TestMediaConfiguration(t *testing.T) {
 		{"--livekit-api-url", "http://public.example.com"},
 		{"--livekit-api-url", "https://user:password@example.com"},
 		{"--livekit-api-url", "https://private.example.com?token=no"},
+		{"--livekit-api-url", "https://private.example.com:9443/livekit/"},
+		{"--livekit-api-url", "https://private.example.com/twirp"},
 		{"--livekit-api-url", "http://media-livekit.other.svc:7880"},
 		{"--livekit-api-url", "http://media-livekit.media.svc:8080"},
 		{"--livekit-api-url", "http://media-livekit.media.svc:7880/rtc"},

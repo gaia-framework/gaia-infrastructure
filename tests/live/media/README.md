@@ -30,7 +30,7 @@ export MEDIA_TEST_S3_FORWARD_PORT=15783  # SeaweedFS only
 node --env-file="$PRIVATE/backend.env" tests/live/media/qualify.ts
 ```
 
-For a pre-existing HTTP profile, forward `15780:7880` and set `MEDIA_TEST_API_URL=http://127.0.0.1:15780` instead of `MEDIA_TEST_API_FORWARD_PORT`. Skip the CA exports for an HTTP profile with Azure Blob. With your own reachable HTTPS API, omit both API forward variables and configure CA trust on the workstation.
+For a pre-existing HTTP profile, forward `15780:7880` and set `MEDIA_TEST_API_URL=http://127.0.0.1:15780` instead of `MEDIA_TEST_API_FORWARD_PORT`. Skip the CA exports for an HTTP profile with Azure Blob. With your own reachable HTTPS API, omit both API forward variables and configure CA trust on the workstation. The configuration check rejects path prefixes in `REALTIME_MEDIA_API_URL`. Your private LiveKit host must serve `/twirp/` directly.
 
 6. To test overlap, run the same command with `--concurrent-snapshot`. It requests a JPEG as soon as the recording becomes active, decodes the image in Chromium, checks the original recording is still active, stops it and plays its MP4 with audio. A failed snapshot still allows the probe to check recording playback before reporting failure. Stop the port forwards when finished.
 
