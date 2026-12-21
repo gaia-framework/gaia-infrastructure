@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -16,32 +17,70 @@ function requiredEnv(name: string): string {
 
 const root = resolve(requiredEnv("GAIA_CHECKOUT"));
 const require = createRequire(join(root, "package.json"));
-const providerPath = "packages/backend-core/build/src/modules/realtime-media/infrastructure/providers/livekit/LiveKitRealtimeMediaProvider.js";
-const { LiveKitRealtimeMediaProvider } = await import(pathToFileURL(join(root, providerPath)).href);
+const core = (path: string) => import(pathToFileURL(join(root, "packages/backend-core", path)).href);
+const { LiveKitRealtimeMediaProvider } = await core("build/src/modules/realtime-media/infrastructure/providers/livekit/LiveKitRealtimeMediaProvider.js");
 const { LiveKitAPI, EgressStatus } = require("livekit-server-sdk");
 const chromium: typeof import("puppeteer-core") = require("puppeteer-core");
 const env = process.env;
-const settings: Record<string, string | undefined> = {
-  apiKey: env.REALTIME_MEDIA_API_KEY, apiSecret: env.REALTIME_MEDIA_API_SECRET,
-  apiUrl: env.MEDIA_TEST_API_URL ?? env.REALTIME_MEDIA_API_URL,
-  websocketUrl: env.REALTIME_MEDIA_WEBSOCKET_URL, webhookPublicUrl: env.REALTIME_MEDIA_WEBHOOK_PUBLIC_URL,
-  stagingProvider: requiredEnv("REALTIME_MEDIA_STAGING_PROVIDER"),
-  "staging.accountName": env.REALTIME_MEDIA_STAGING_ACCOUNT_NAME, "staging.accountKey": env.REALTIME_MEDIA_STAGING_ACCOUNT_KEY,
-  "staging.accessKey": env.REALTIME_MEDIA_STAGING_ACCESS_KEY,
-  "staging.secretKey": env.REALTIME_MEDIA_STAGING_SECRET_KEY, "staging.bucketOrContainer": env.REALTIME_MEDIA_STAGING_BUCKET,
-  "staging.region": env.REALTIME_MEDIA_STAGING_REGION, "staging.endpoint": env.REALTIME_MEDIA_STAGING_ENDPOINT,
-};
-const provider = new LiveKitRealtimeMediaProvider({
-  getString(name: string) {
-    const value = settings[name.replace(/^realtimeMedia\./, "")];
-    assert(value, "Missing media configuration for " + name);
-    return value;
+
+// Validate the generated settings through the stock backend YAML and schema before
+// redirecting control traffic through the test workstation's loopback forward.
+const { loadConfigObjectFromFiles, createConfigService } = require("@gaia-framework/config");
+const { BackendConfigSchema } = await core("build/src/config/schema.js");
+const { createAcceptanceAuthEnvironment } = await core("test/acceptance/approvals/support/acceptanceAuthEnvironment.ts");
+const backend = loadConfigObjectFromFiles({
+  basePath: join(root, "apps/backend"),
+  argv: ["--config", "config.yaml"],
+  strictFiles: true,
+  schema: BackendConfigSchema,
+  inheritProcessEnv: false,
+  env: {
+    ...Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("REALTIME_MEDIA_"))),
+    ...createAcceptanceAuthEnvironment("https://media-test.example.com"),
+    NODE_ENV: "production",
+    // The provider probe does not write the permanent Media Library.
+    BLOB_STORAGE_ENABLED: "true",
+    BLOB_STORAGE_DELIVERY_SIGNING_KEY: randomUUID(),
   },
-  getOptionalBoolean: () => true,
-  getOptionalNumber: () => undefined,
-}, { warn: () => {} });
+});
+const settings = backend.realtimeMedia;
+assert(settings.enabled && settings.provider === "livekit", "Enable the LiveKit realtime media provider");
+assert.equal(settings.stagingProvider, requiredEnv("REALTIME_MEDIA_TEMP_STORAGE_PROVIDER"));
+assert.equal(settings.staging.bucketOrContainer, requiredEnv("REALTIME_MEDIA_TEMP_STORAGE_BUCKET"));
+if (env.MEDIA_TEST_API_FORWARD_PORT) {
+  const port = env.MEDIA_TEST_API_FORWARD_PORT;
+  assert(/^\d+$/.test(port) && Number(port) > 0 && Number(port) <= 65535, "Invalid API forward port");
+  assert(!env.MEDIA_TEST_API_URL, "Select just one API forward");
+  const api = new URL(settings.apiUrl);
+  assert.equal(api.protocol, "https:", "Use MEDIA_TEST_API_FORWARD_PORT with a TLS endpoint");
+  const { Agent, Pool, buildConnector, setGlobalDispatcher }: typeof import("undici") = require("undici");
+  const connect = buildConnector({ ca: await readFile(requiredEnv("MEDIA_TEST_CA_FILE")) });
+  // The LiveKit SDK uses fetch. Forward only its API origin and retain SNI and certificate verification.
+  setGlobalDispatcher(new Agent({
+    factory(origin) {
+      if (new URL(origin).origin !== api.origin) return new Pool(origin);
+      return new Pool(origin, {
+        connect(options, callback) {
+          connect({ ...options, hostname: "127.0.0.1", port, servername: api.hostname }, callback);
+        },
+      });
+    },
+  }));
+} else if (env.MEDIA_TEST_API_URL) {
+  const forward = new URL(env.MEDIA_TEST_API_URL);
+  assert(forward.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(forward.hostname)
+    && !forward.username && !forward.password && forward.pathname === "/" && !forward.search && !forward.hash,
+    "MEDIA_TEST_API_URL must be a loopback HTTP port forward");
+  assert.equal(new URL(settings.apiUrl).protocol, "http:", "Use MEDIA_TEST_API_FORWARD_PORT for TLS");
+  settings.apiUrl = forward.origin;
+}
+if (process.argv.includes("--check-config")) {
+  console.log("Stock GAIA production media configuration passed:", settings.stagingProvider);
+  process.exit(0);
+}
+const provider = new LiveKitRealtimeMediaProvider(createConfigService(backend), { warn: () => {} });
 const api = new LiveKitAPI({ host: settings.apiUrl, apiKey: settings.apiKey, secret: settings.apiSecret });
-const storage = await recordingStore(require, requiredEnv);
+const storage = await recordingStore(require, settings, requiredEnv);
 
 async function until(description: string, operation: () => Promise<boolean>, timeout = 90000) {
   const deadline = Date.now() + timeout;
@@ -55,7 +94,7 @@ async function until(description: string, operation: () => Promise<boolean>, tim
 
 async function run() {
   const sessionId = randomUUID();
-  const object = { Bucket: settings["staging.bucketOrContainer"], Key: "realtime/acceptance/" + sessionId + ".mp4" };
+  const object = { Bucket: settings.staging.bucketOrContainer, Key: "realtime/acceptance/" + sessionId + ".mp4" };
   const browser = await chromium.launch({
     executablePath: env.MEDIA_TEST_CHROME, headless: true,
     args: ["--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",

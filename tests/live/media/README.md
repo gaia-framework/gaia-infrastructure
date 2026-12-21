@@ -3,31 +3,53 @@
 Run this on an external workstation against a **disposable** media installation. It uses the GAIA release's actual LiveKit provider, browser SDK and GAIA-issued grants. Two isolated Chromium contexts publish synthetic H.264/Opus and subscribe. The check requires decoded live frames and non-silent audio, starts and stops participant Egress, reads the MP4 from the selected private store over TLS, and requires video and audio to decode during playback. It deletes the unique recording, room and ingress and checks their absence.
 
 1. Install the [media example](../../../gitops/examples/realtime-media/README.md). Use a publicly trusted signaling endpoint or install your private CA in Chromium. Run the viewer on another network. Verify that public WHIP and RTC traffic reaches the media edge directly. Use a dedicated staging bucket and account.
-2. On the workstation, install dependencies and build backend-core in a GAIA source checkout matching the release under test. The probe resolves its dependencies from that checkout. Set `GAIA_CHECKOUT` to its absolute path and `MEDIA_TEST_CHROME` to the Chromium/Chrome executable. For SeaweedFS, also set `MEDIA_TEST_CA_FILE` to the staging CA certificate. The test hooks for browser statistics have been exercised with desktop Chrome.
-3. Keep the generated `backend.env` private. For administrative API and SeaweedFS access from outside the cluster, open two **loopback-only** kubectl port forwards in separate terminals. Only the test's control requests and storage verification use these forwards.
+2. On the workstation, use Node 24 and a Framework source checkout matching the release. Install dependencies with Yarn and run `yarn build:backend-core` in that checkout. The probe imports GAIA's production configuration schema, LiveKit provider, authentication fixture and browser SDK from it. Start a fresh shell without production credentials or inherited `REALTIME_MEDIA_*` variables. The probe reads the stock `apps/backend/config.yaml` with disposable authentication keys.
+
+3. Set `GAIA_CHECKOUT` to the absolute path of that checkout, `MEDIA_TEST_CHROME` to your Chrome executable and `PRIVATE` to the generated operator directory outside Git. Keep `backend.env` private. From the infrastructure checkout, check the configuration before starting any recording.
 
 ```sh
-kubectl -n "$NS" port-forward svc/media-livekit 15780:7880
+export GAIA_CHECKOUT MEDIA_TEST_CHROME
+export MEDIA_TEST_CA_FILE="$PRIVATE/ca.crt"
+export NODE_EXTRA_CA_CERTS="$MEDIA_TEST_CA_FILE"
+node --env-file="$PRIVATE/backend.env" tests/live/media/qualify.ts --check-config
+```
+
+4. For the recommended TLS profiles, start the following loopback-only forwards in separate terminals. The viewer and publisher still use the external media edge. The probe preserves the cluster hostnames for certificate verification.
+
+```sh
+kubectl -n "$NS" port-forward svc/media-livekit 15780:8443
+# SeaweedFS only
 kubectl -n "$NS" port-forward svc/media-seaweedfs 15783:8333
 ```
 
-For Azure Blob, forward only the LiveKit administrative API. Omit the CA and S3 forward variables. Allow the workstation through the storage firewall or connect through its private network. The probe uses the account and container from the generated backend environment.
-
-4. Run from the infrastructure repository with Node 22.18 or newer (native TypeScript support). The test verifies the **cluster service hostname** on the S3 certificate even through the loopback port forward.
+5. Run the probe. For Azure Blob, omit the S3 forward and `MEDIA_TEST_S3_FORWARD_PORT`. Allow the workstation through the storage firewall or use a private route. The probe uses the same storage account and container as GAIA.
 
 ```sh
-export MEDIA_TEST_API_URL=http://127.0.0.1:15780
-export MEDIA_TEST_S3_FORWARD_PORT=15783
+export MEDIA_TEST_API_FORWARD_PORT=15780
+export MEDIA_TEST_S3_FORWARD_PORT=15783  # SeaweedFS only
 node --env-file="$PRIVATE/backend.env" tests/live/media/qualify.ts
 ```
 
-5. To test overlap, run the same command with `--concurrent-snapshot`. It requests a JPEG as soon as the recording becomes active, decodes the image in Chromium, checks the original recording is still active, stops it and plays its MP4 with audio. A failed snapshot still allows the probe to check recording playback before reporting failure. Stop the port forwards when finished.
+For a pre-existing HTTP profile, forward `15780:7880` and set `MEDIA_TEST_API_URL=http://127.0.0.1:15780` instead of `MEDIA_TEST_API_FORWARD_PORT`. Skip the CA exports for an HTTP profile with Azure Blob. With your own reachable HTTPS API, omit both API forward variables and configure CA trust on the workstation.
 
-6. For application acceptance, enroll a virtual or physical device with a dedicated GAIA account and obtain a viewer grant. Start recording, request a snapshot, verify that same recording is still active, then stop it and play its signed Media Library download. This exercises device authorization and GAIA's import into canonical storage.
+6. To test overlap, run the same command with `--concurrent-snapshot`. It requests a JPEG as soon as the recording becomes active, decodes the image in Chromium, checks the original recording is still active, stops it and plays its MP4 with audio. A failed snapshot still allows the probe to check recording playback before reporting failure. Stop the port forwards when finished.
+
+7. For application acceptance, enroll a virtual or physical device with a dedicated GAIA account and obtain a viewer grant. Start recording, request a snapshot, verify that same recording is still active, then stop it and play its signed Media Library download. This exercises device authorization and GAIA's import into canonical storage.
 
 ### Acceptance coverage
 
-### Recording destinations
+On December 21, 2026, both TLS overlays ran on disposable single-node Kubernetes with one six-CPU Egress worker. The external browser check used the stock GAIA v1.15.0 configuration and verified live video and audio, a JPEG while recording remained active, MP4 playback with audio and temporary object deletion. The separate application check used the released backend image and PostgreSQL with a WebSocket-enrolled virtual Pi. Two viewer grants, signed webhook processing and signed Media Library playback passed for both stores. The browser used synthetic 720p video and a tone. No physical camera or TURN relay was involved.
+
+| Temporary destination | Provider recording | Signed library recording | Snapshot during recording |
+| --- | ---: | ---: | ---: |
+| SeaweedFS | 269,442 bytes | 180,467 bytes | 1024 × 576 |
+| Azure Blob | 272,090 bytes | 173,673 bytes | 1024 × 576 |
+
+For both profiles an unrelated pod could not reach the administrative or signaling ports. The labeled API client reached 8443 and was denied 7880. The public edge returned 404 for the administrative route. The signed callback used a cluster-local HTTP webhook.
+
+For compatibility, the Azure deployment was rolled back to the original `base` profile with its HTTP listener. The original signed downloads matched byte for byte after the rollout with the saved library files on a PVC. A new recording and snapshot also passed. With `seaweedfs-concurrent`, the provider probe passed using the previous generator's credentials after renaming only the storage settings.
+
+### Earlier recording checks
 
 The same single-worker Egress deployment (six CPUs) was exercised with Chromium outside the cluster's network on November 25, 2026. Each run published synthetic WHIP audio/video, subscribed with a viewer grant, captured a JPEG during an active recording, played the MP4 with decoded audio and video, and verified object deletion.
 

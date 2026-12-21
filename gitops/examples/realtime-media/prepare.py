@@ -13,12 +13,70 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-def prepare_seaweed(out, ns, write):
+def issue_certificate(out, write, service, ns, prefix=""):
     def cert(*args):
         subprocess.run(
             ["openssl", *args], cwd=out, check=True, stdout=subprocess.DEVNULL
         )
 
+    host = f"{service}.{ns}.svc"
+    # The CA key stays outside Kubernetes. Each workload gets only its own leaf key.
+    if not (out / "ca.key").exists():
+        cert(
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            "ca.key",
+            "-out",
+            "ca.crt",
+            "-days",
+            "90",
+            "-subj",
+            "/CN=GAIA media lab CA",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+        )
+    cert(
+        "req",
+        "-new",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        prefix + "private.key",
+        "-out",
+        prefix + "server.csr",
+        "-subj",
+        "/CN=" + service,
+    )
+    write(
+        "extensions",
+        "basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n"
+        f"subjectAltName=DNS:{service},DNS:{host}\n",
+    )
+    cert(
+        "x509",
+        "-req",
+        "-in",
+        prefix + "server.csr",
+        "-CA",
+        "ca.crt",
+        "-CAkey",
+        "ca.key",
+        "-CAcreateserial",
+        "-out",
+        prefix + "public.crt",
+        "-days",
+        "60",
+        "-extfile",
+        "extensions",
+    )
+
+
+def prepare_seaweed(out, ns, write):
     access, storage_secret = secrets.token_hex(12), secrets.token_hex(32)
     bucket = "gaia-realtime-media"
     write(
@@ -35,70 +93,18 @@ def prepare_seaweed(out, ns, write):
             ]
         },
     )
+    issue_certificate(out, write, "media-seaweedfs", ns)
     host = "media-seaweedfs." + ns + ".svc"
-    cert(
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-keyout",
-        "ca.key",
-        "-out",
-        "ca.crt",
-        "-days",
-        "90",
-        "-subj",
-        "/CN=GAIA staging lab CA",
-        "-addext",
-        "basicConstraints=critical,CA:TRUE",
-    )
-    cert(
-        "req",
-        "-new",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-keyout",
-        "private.key",
-        "-out",
-        "server.csr",
-        "-subj",
-        "/CN=media-seaweedfs",
-    )
-    write(
-        "extensions",
-        "basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:media-seaweedfs,DNS:"
-        + host
-        + "\n",
-    )
-    cert(
-        "x509",
-        "-req",
-        "-in",
-        "server.csr",
-        "-CA",
-        "ca.crt",
-        "-CAkey",
-        "ca.key",
-        "-CAcreateserial",
-        "-out",
-        "public.crt",
-        "-days",
-        "60",
-        "-extfile",
-        "extensions",
-    )
     ca_path = "/etc/gaia/realtime-media/ca.crt"
     return {
-        "REALTIME_MEDIA_STAGING_PROVIDER": "s3",
-        "REALTIME_MEDIA_STAGING_ENDPOINT": "https://" + host + ":8333",
-        "REALTIME_MEDIA_STAGING_REGION": "us-east-1",
-        "REALTIME_MEDIA_STAGING_BUCKET": bucket,
-        "REALTIME_MEDIA_STAGING_FORCE_PATH_STYLE": "true",
-        "REALTIME_MEDIA_STAGING_ACCESS_KEY": access,
-        "REALTIME_MEDIA_STAGING_SECRET_KEY": storage_secret,
-        "REALTIME_MEDIA_STAGING_TLS_CA_PATH": ca_path,
+        "REALTIME_MEDIA_TEMP_STORAGE_PROVIDER": "s3",
+        "REALTIME_MEDIA_TEMP_STORAGE_ENDPOINT": "https://" + host + ":8333",
+        "REALTIME_MEDIA_TEMP_STORAGE_REGION": "us-east-1",
+        "REALTIME_MEDIA_TEMP_STORAGE_BUCKET": bucket,
+        "REALTIME_MEDIA_TEMP_STORAGE_FORCE_PATH_STYLE": "true",
+        "REALTIME_MEDIA_TEMP_STORAGE_ACCESS_KEY": access,
+        "REALTIME_MEDIA_TEMP_STORAGE_SECRET_KEY": storage_secret,
+        "REALTIME_MEDIA_TEMP_STORAGE_TLS_CA_PATH": ca_path,
         "NODE_EXTRA_CA_CERTS": ca_path,
     }
 
@@ -113,22 +119,54 @@ def azure_settings(parser, args):
     container = args.container or ""
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", container) or "--" in container:
         parser.error("Supply a valid Azure Blob container name")
+    current = os.environ.get("REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY")
+    legacy = os.environ.get("REALTIME_MEDIA_STAGING_ACCOUNT_KEY")
+    if not args.azure_account_key_file and current and legacy and current != legacy:
+        parser.error("Conflicting Azure account keys. Supply one value or a key file.")
     try:
         key = (
             args.azure_account_key_file.read_text(encoding="utf-8").strip()
             if args.azure_account_key_file
-            else os.environ.get("REALTIME_MEDIA_STAGING_ACCOUNT_KEY", "")
+            else current or legacy or ""
         )
         if len(base64.b64decode(key, validate=True)) != 64:
             raise ValueError()
     except (OSError, ValueError):
-        parser.error("Supply the Azure account key in a private file or REALTIME_MEDIA_STAGING_ACCOUNT_KEY")
+        parser.error("Supply the Azure account key in a private file or REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY")
     return {
-        "REALTIME_MEDIA_STAGING_PROVIDER": "azure",
-        "REALTIME_MEDIA_STAGING_ACCOUNT_NAME": args.azure_account,
-        "REALTIME_MEDIA_STAGING_ACCOUNT_KEY": key,
-        "REALTIME_MEDIA_STAGING_BUCKET": args.container,
+        "REALTIME_MEDIA_TEMP_STORAGE_PROVIDER": "azure",
+        "REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_NAME": args.azure_account,
+        "REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY": key,
+        "REALTIME_MEDIA_TEMP_STORAGE_BUCKET": args.container,
     }
+
+
+def endpoint(parser, url, schemes):
+    try:
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme in schemes
+            and parsed.hostname
+            and parsed.port != 0
+            and parsed.username is None
+            and parsed.password is None
+            and not any(c in url for c in "?#\\")
+            and not any(c.isspace() or ord(c) < 32 for c in url)
+        ):
+            return parsed
+    except ValueError:
+        pass
+    parser.error("Expected a valid endpoint without credentials, whitespace, query or fragment")
+
+
+def cluster_service(host):
+    labels = host.removesuffix(".").split(".")
+    # Numeric single labels can be interpreted as IPv4 addresses by URL parsers.
+    if len(labels) == 1 and re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[0]):
+        return False
+    if len(labels) > 1 and labels[-1] != "svc" and labels[-3:] != ["svc", "cluster", "local"]:
+        return False
+    return all(re.fullmatch(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?", label) for label in labels)
 
 
 def main():
@@ -139,6 +177,9 @@ def main():
     p.add_argument("--viewer-url", required=True)
     p.add_argument("--whip-url", required=True)
     p.add_argument("--webhook-url", required=True)
+    api = p.add_mutually_exclusive_group()
+    api.add_argument("--api-tls", action="store_true", help="Issue a private certificate for the API TLS overlay")
+    api.add_argument("--livekit-api-url", help="Operator-managed HTTPS endpoint for the LiveKit API")
     p.add_argument("--storage", choices=["seaweedfs", "azure-blob"], default="seaweedfs")
     p.add_argument("--azure-account")
     p.add_argument("--container")
@@ -154,28 +195,22 @@ def main():
         or args.rtc_ip.is_multicast
     ):
         p.error("Supply the node's reachable LAN or public unicast address")
-    for url, schemes in [
-        (args.viewer_url, {"wss"}),
-        (args.whip_url, {"https"}),
-        (args.webhook_url, {"http", "https"}),
-    ]:
-        parsed = urlsplit(url)
-        if (
-            parsed.scheme not in schemes
-            or not parsed.hostname
-            or parsed.username
-            or parsed.password
-            or parsed.fragment
-            or parsed.query
-            or any(ord(c) < 33 for c in url)
-        ):
-            p.error(
-                "Expected an absolute endpoint without credentials, whitespace, query or fragment"
-            )
-    if urlsplit(args.viewer_url).path not in ("", "/") or not urlsplit(
-        args.whip_url
-    ).path.endswith("/whip"):
+    viewer = endpoint(p, args.viewer_url, {"wss"})
+    whip = endpoint(p, args.whip_url, {"https"})
+    webhook = endpoint(p, args.webhook_url, {"https", "http"})
+    if webhook.scheme == "http" and not cluster_service(webhook.hostname):
+        p.error("Use HTTPS for webhooks outside Kubernetes")
+    if viewer.path not in ("", "/") or not whip.path.endswith("/whip"):
         p.error("Supply a viewer base URL and a WHIP endpoint ending in /whip")
+    if args.livekit_api_url is not None:
+        endpoint(p, args.livekit_api_url, {"https"})
+        api_url = args.livekit_api_url
+    elif args.api_tls:
+        api_url = f"https://media-livekit.{ns}.svc:8443"
+    else:
+        # Existing installations can secure this hop transparently with a service mesh.
+        api_url = f"http://media-livekit.{ns}.svc:7880"
+        print("Using the cluster HTTP API. Protect this hop with a mesh or select --api-tls.")
     out = args.directory.resolve()
     if any((d / ".git").exists() for d in [out, *out.parents]):
         p.error("Select a new private directory outside a Git checkout")
@@ -237,12 +272,17 @@ def main():
         "REALTIME_MEDIA_ENABLED": "true",
         "REALTIME_MEDIA_API_KEY": key,
         "REALTIME_MEDIA_API_SECRET": secret,
-        "REALTIME_MEDIA_API_URL": f"http://media-livekit.{ns}.svc:7880",
+        "REALTIME_MEDIA_API_URL": api_url,
         "REALTIME_MEDIA_WEBSOCKET_URL": args.viewer_url,
         "REALTIME_MEDIA_WEBHOOK_PUBLIC_URL": args.webhook_url,
-        "REALTIME_MEDIA_ALLOW_INSECURE_CLUSTER_ENDPOINTS": "true",
+        "REALTIME_MEDIA_ALLOW_INSECURE_CLUSTER_ENDPOINTS": str(
+            api_url.startswith("http:") or webhook.scheme == "http"
+        ).lower(),
     }
     env.update(azure if azure is not None else prepare_seaweed(out, ns, write))
+    if args.api_tls:
+        issue_certificate(out, write, "media-livekit", ns, "api-")
+        env["NODE_EXTRA_CA_CERTS"] = "/etc/gaia/media-api/ca.crt"
     write("backend.env", "".join(f"{k}={v}\n" for k, v in env.items()))
     manifest = {
         "apiVersion": "kustomize.config.k8s.io/v1beta1",
@@ -267,6 +307,15 @@ def main():
             },
         ])
         manifest["configMapGenerator"] = [{"name": "media-staging-trust", "files": ["ca.crt"]}]
+    if args.api_tls:
+        manifest["secretGenerator"].append({
+            "name": "media-api-tls",
+            "type": "kubernetes.io/tls",
+            "files": ["tls.crt=api-public.crt", "tls.key=api-private.key"],
+        })
+        manifest.setdefault("configMapGenerator", []).append(
+            {"name": "media-api-trust", "files": ["ca.crt"]}
+        )
     write("kustomization.yaml", manifest)
     print(
         "Created private configuration. Apply it only to the selected workload cluster."
