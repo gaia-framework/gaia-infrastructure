@@ -24,6 +24,16 @@ variable "enable_ingress" {
 }
 variable "ingress_target_port" { default = 80 }
 variable "ingress_transport" { default = "auto" }
+variable "client_certificate_mode" {
+  type        = string
+  default     = null
+  description = "HTTP ingress client certificate policy. Omit for the Azure default (ignore)."
+
+  validation {
+    condition     = var.client_certificate_mode == null ? true : contains(["ignore", "accept", "require"], var.client_certificate_mode)
+    error_message = "client_certificate_mode must be ignore, accept or require."
+  }
+}
 
 variable "containerapp_identity_resource_id" {
   type = string

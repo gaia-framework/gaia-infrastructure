@@ -15,6 +15,27 @@ run "bootstrap" {
     error_message = "Bootstrap should prepare one shared plan before images are published."
   }
 }
+
+run "authenticated_basic_registry" {
+  command = plan
+  module { source = "../../modules/acr" }
+  variables {
+    name                = "exampleimages"
+    resource_group_name = "example-services"
+    location            = "eastus2"
+    sku                 = "Basic"
+  }
+  assert {
+    condition = (
+      azurerm_container_registry.this.sku == "Basic" &&
+      azurerm_container_registry.this.admin_enabled == false &&
+      azurerm_container_registry.this.anonymous_pull_enabled != true &&
+      azurerm_container_registry.this.public_network_access_enabled != false
+    )
+    error_message = "The shared Basic registry must remain reachable and require authenticated pulls without an admin account."
+  }
+}
+
 run "external_plan" {
   command = plan
   variables {

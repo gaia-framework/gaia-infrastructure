@@ -81,8 +81,12 @@ For a development lab on kind, the [Azurite fixture](fixtures/azurite.yaml) supp
 
 Use the Azure runner command above with `--gitops byo` or `--gitops managed`. Install `cmctl` on PATH. This alternative exercises the Argo-managed controller installation, private ACR Helm pull via workload identity, staging ACME, trusted production issuance, explicit renewal and the example app's approval tool through the real gateway. It creates a short-lived Azure Traffic Manager DNS alias under a generated test name. It requires public DNS, outbound Internet access, available CA quota and an operator allowed to push the test chart and create Traffic Manager profiles. A complete run for each mode provisions two independent labs. The default Azure runner still covers WAF, backend TLS and Key Vault.
 
+## Verify Container App ingress
+
+For HTTP ingress, follow the [client certificate checks](../../terraform/azure/stacks/services/README.md#container-app-client-certificates) from a caller that can reach the app. For internal ingress, also confirm that a caller outside the environment cannot reach the application.
+
 ## Verify an outbound Container App
 
-Set `GAIA_TEST_SUBSCRIPTION`, `GAIA_WORKER_GROUP` and `GAIA_WORKER_APP` to the subscription ID, resource group and app name of a deployed, always-running worker. Run `GAIA_WORKER_LIVE=1 go -C tests/terratest test -count=1 -run '^TestOutboundWorker$' .` from the repository root. It checks that ingress is disabled and that the latest active revision has a healthy, ready replica. For a bot deployment, separately exercise a real message and reply using a test platform token.
+Set `GAIA_TEST_SUBSCRIPTION`, `GAIA_WORKER_GROUP` and `GAIA_WORKER_APP` to the subscription ID, resource group and app name of a deployed, always-running worker. Sign into Azure CLI with access to the selected subscription. Run `GAIA_WORKER_LIVE=1 go -C tests/terratest test -count=1 -run '^TestOutboundWorker$' .` from the repository root. It checks that ingress is disabled, the minimum replica count is positive and the latest active revision has a healthy, ready replica. For a bot deployment, separately exercise a real message and reply using a test platform token.
 
 For a managed cache or a local Argo controller targeting AKS, follow [Qualify Azure Managed Redis and remote Argo CD](managed-redis.md).

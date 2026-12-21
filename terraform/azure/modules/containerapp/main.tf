@@ -52,12 +52,20 @@ resource "azurerm_container_app" "this" {
     max_replicas = var.max_replicas
   }
 
+  lifecycle {
+    precondition {
+      condition     = var.client_certificate_mode == null || (var.enable_ingress && var.ingress_transport != "tcp")
+      error_message = "client_certificate_mode needs HTTP ingress. Omit it for a worker without ingress or for TCP."
+    }
+  }
+
   dynamic "ingress" {
     for_each = var.enable_ingress ? [1] : []
     content {
-      external_enabled = var.ingress_external_enabled
-      target_port      = var.ingress_target_port
-      transport        = var.ingress_transport
+      external_enabled        = var.ingress_external_enabled
+      target_port             = var.ingress_target_port
+      transport               = var.ingress_transport
+      client_certificate_mode = var.client_certificate_mode
       traffic_weight {
         percentage      = 100
         latest_revision = true

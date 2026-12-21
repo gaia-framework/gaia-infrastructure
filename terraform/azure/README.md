@@ -16,6 +16,12 @@ For a persistent installation, [initialize Azure Blob remote state](remote-state
 
 The AKS, App Service and services roots each own their own state. Never import the same Azure object into two states. Existing IDs are supported where documented by each stack or module. Use a new root with individual modules when your ownership or network topology differs. App Service plans, ACR and AKS are not prerequisites for the local deployment.
 
+### Container registry access
+
+The AKS and App Service stacks provision a Basic Azure Container Registry (ACR) with a publicly reachable endpoint. The admin account is disabled and [anonymous pulls](https://learn.microsoft.com/en-us/azure/container-registry/anonymous-pull-access) are unavailable on Basic. The AKS kubelet or App Service pull identity gets `AcrPull`. Publishers need their own authenticated push access. The [services stack](stacks/services) can grant a Container App access to an existing registry.
+
+If you need private-only access, design the registry network before deploying. [Azure Private Link for ACR](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-private-endpoints) requires Premium, private endpoints and DNS. Ensure both publishers and consumers can reach the registry and data endpoints, including the App Service image pull path. Disabling public access alone would break the supplied stacks.
+
 ### Azure Files for Azure Container Instances
 
 GAIA can run one-shot `execute_runtime` jobs on Azure Container Instances (ACI). This optional runtime needs an Azure Files account and a protected subnet. GAIA creates a share for each execution, collects its outputs and removes the share during cleanup. For subnet and storage requirements, see [multi-instance deployment](https://github.com/gaia-framework/gaia-framework/blob/HEAD/docs/docs/deployment/multi-instance.md).
