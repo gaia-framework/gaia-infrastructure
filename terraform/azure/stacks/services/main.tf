@@ -63,6 +63,7 @@ module "container_app" {
   ingress_target_port               = var.container_app.target_port
   ingress_external_enabled          = var.container_app.external
   enable_ingress                    = var.container_app.enable_ingress
+  client_certificate_mode           = var.container_app.client_certificate_mode
   key_vault_secrets                 = var.container_app.key_vault_secrets
   depends_on                        = [azurerm_role_assignment.container_pull, azurerm_role_assignment.container_secrets]
   env_vars                          = var.container_app.env

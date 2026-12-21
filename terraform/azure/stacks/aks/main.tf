@@ -8,6 +8,17 @@ resource "azurerm_resource_group" "test" {
       condition     = var.gateway_waf == null || length(var.gateway_modes) > 0
       error_message = "Select a gateway mode to attach gateway_waf, or use the services stack for a standalone policy."
     }
+    precondition {
+      condition     = var.registry.existing_id == null || var.names.registry == null
+      error_message = "Set names.registry only when creating a registry. Omit it when using registry.existing_id."
+    }
+    precondition {
+      condition = var.registry.existing_id == null ? true : !startswith(
+        lower(var.registry.existing_id),
+        lower("/subscriptions/${var.subscription_id}/resourceGroups/${local.nodes_rg}/")
+      )
+      error_message = "Keep an existing registry outside the AKS-managed node resource group."
+    }
   }
   name     = coalesce(var.names.resource_group, "rg-gaia-gateways-${var.suffix}")
   location = var.region
@@ -26,7 +37,10 @@ module "network" {
       name               = lookup(var.names.subnets, mode, mode)
       prefixes           = [var.gateway_subnets[mode]]
       gateway_delegation = true
-    } }
+    } },
+    var.registry.private_access ? {
+      registry = { name = lookup(var.names.subnets, "registry", "registry"), prefixes = [var.registry.endpoint_subnet_cidr] }
+    } : {}
   )
   tags = var.tags
 }
@@ -73,13 +87,18 @@ module "images" {
   resource_group_name = azurerm_resource_group.test.name
   location            = var.region
   name                = coalesce(var.names.registry, "gaiagate${var.suffix}")
-  sku                 = "Basic"
-  tags                = var.tags
+  existing_id         = var.registry.existing_id
+  sku                 = var.registry.private_access ? "Premium" : "Basic"
+  private_endpoint = var.registry.private_access ? {
+    subnet_id          = module.network.subnet_ids["registry"]
+    virtual_network_id = module.network.id
+  } : null
+  tags = var.tags
 }
 
 resource "azurerm_role_assignment" "pull" {
   principal_id         = module.aks.kubelet_object_id
-  role_definition_name = "AcrPull"
+  role_definition_name = module.images.pull_role_name
   scope                = module.images.id
 }
 

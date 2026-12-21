@@ -89,6 +89,25 @@ variable "node_subnet_cidr" {
   default = "10.41.0.0/22"
 }
 
+variable "registry" {
+  description = "Create a Basic registry, opt into Premium Private Link or connect an existing registry by resource ID. The endpoint subnet is only created for private access."
+  type = object({
+    existing_id          = optional(string)
+    private_access       = optional(bool, false)
+    endpoint_subnet_cidr = optional(string, "10.41.6.0/27")
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = !var.registry.private_access || (
+      can(cidrnetmask(var.registry.endpoint_subnet_cidr)) &&
+      try(tonumber(split("/", var.registry.endpoint_subnet_cidr)[1]) <= 29, false)
+    )
+    error_message = "Use an IPv4 subnet of /29 or larger for the registry private endpoint."
+  }
+}
+
 variable "service_cidr" {
   type    = string
   default = "10.42.0.0/16"

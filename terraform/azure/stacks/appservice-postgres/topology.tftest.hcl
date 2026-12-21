@@ -1,4 +1,5 @@
 mock_provider "azurerm" {}
+mock_provider "azapi" {}
 variables {
   subscription_id   = "11111111-1111-1111-1111-111111111111"
   suffix            = "example1234"
@@ -11,10 +12,36 @@ variables {
 run "bootstrap" {
   command = plan
   assert {
+    condition     = length(azurerm_virtual_network.registry) == 0 && azurerm_role_assignment.pull.role_definition_name == "AcrPull"
+    error_message = "Default deployments must keep credential-free managed identity pulls without additional networking."
+  }
+  assert {
     condition     = length(module.app) == 0 && length(azurerm_service_plan.apps) == 1
     error_message = "Bootstrap should prepare one shared plan before images are published."
   }
 }
+
+run "authenticated_basic_registry" {
+  command = plan
+  module { source = "../../modules/acr" }
+  variables {
+    name                = "exampleimages"
+    resource_group_name = "example-services"
+    location            = "eastus2"
+    sku                 = "Basic"
+  }
+  assert {
+    condition = (
+      length(azurerm_container_registry.this[*]) == 1 &&
+      alltrue([for registry in azurerm_container_registry.this[*] :
+        registry.sku == "Basic" && !registry.admin_enabled &&
+        registry.anonymous_pull_enabled != true && registry.public_network_access_enabled != false
+      ])
+    )
+    error_message = "The shared Basic registry must remain reachable and require authenticated pulls without an admin account."
+  }
+}
+
 run "external_plan" {
   command = plan
   variables {
@@ -24,6 +51,10 @@ run "external_plan" {
   assert {
     condition     = length(module.app) == 2 && length(azurerm_service_plan.apps) == 0
     error_message = "Both sites should consume the existing plan without creating another."
+  }
+  assert {
+    condition     = alltrue([for app in module.app : app.enabled && !app.vnet_image_pull_enabled && app.virtual_network_subnet_id == null])
+    error_message = "Reusing a plan alone must not change either site's network or image routing."
   }
 }
 

@@ -3,11 +3,13 @@ resource "azurerm_linux_web_app" "app" {
   resource_group_name                            = var.resource_group_name
   location                                       = var.location
   service_plan_id                                = var.service_plan_id
+  enabled                                        = var.enabled
   https_only                                     = true
   ftp_publish_basic_authentication_enabled       = false
   webdeploy_publish_basic_authentication_enabled = false
   key_vault_reference_identity_id                = var.key_vault_reference_identity_id
   virtual_network_subnet_id                      = var.virtual_network_subnet_id
+  vnet_image_pull_enabled                        = var.vnet_image_pull_enabled
   identity {
     type         = "UserAssigned"
     identity_ids = distinct(compact([var.pull_identity.id, var.key_vault_reference_identity_id]))
@@ -41,6 +43,10 @@ resource "azurerm_linux_web_app" "app" {
   }
 
   lifecycle {
+    precondition {
+      condition     = !var.vnet_image_pull_enabled || var.virtual_network_subnet_id != null
+      error_message = "Pulling images through a VNet requires App Service subnet integration."
+    }
     precondition {
       condition     = (var.config_mount == null) == (var.mount_access_key == null)
       error_message = "Configure the storage mount and its access key together."

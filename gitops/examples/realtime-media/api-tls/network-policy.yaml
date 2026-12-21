@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: media-livekit-access
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: media-livekit
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              gaiaframework.com/media-api-client: "true"
+      ports:
+        - {protocol: TCP, port: 8443}
+    - from:
+        - podSelector:
+            matchLabels:
+              gaiaframework.com/media-signaling-proxy: "true"
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [media-ingress, media-egress]
+      ports:
+        - {protocol: TCP, port: 7880}
+    # WebRTC clients connect directly to the media node.
+    - ports:
+        - {protocol: TCP, port: 7881}
+        - {protocol: UDP, port: 7882}

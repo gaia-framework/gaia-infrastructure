@@ -2,6 +2,8 @@
 
 Run this explicitly when changing the AKS stack, Azure gateway manifests or identity wiring. It provisions billable resources in the selected Azure subscription. Ordinary Terraform and render tests require no Azure deployment.
 
+The launcher owns a fresh Basic registry and writes test image and chart tags. To qualify private connectivity or a shared registry, use the [registry acceptance procedure](../../terraform/azure/registry.md#verify-the-deployment) directly against disposable stacks. Keep the launcher isolated from operator-owned content.
+
 Install Azure CLI, Terraform, kubectl, Helm and the Go version in [the test module](../terratest/go.mod). The launcher generates its private test certificates with Go. The default run checks both gateways before and after enabling backend TLS. The GitOps modes run the private chart, certificate and approval checks. The optional [gateway test guide](../terratest/README.md) covers Argo self-healing, route recreation and controller cleanup. Sign in to the intended subscription. Use a region that supports Application Gateway for Containers, a public IPv4 address from which your test runner can reach the AKS API, and quota for two nodes. The operator needs resource provisioning, scoped role assignment, source ACR read and target ACR import permissions. The controller uses workload identity. The synthetic vault permits the runner and the test cluster's egress IP.
 
 Put the Go installation on an absolute, trusted PATH outside the checkout. The runner resolves symlinks and pins the executable before provisioning. On Unix it rejects world-writable installations. On Windows, restrict write access to the toolchain directory using its ACLs. The cleanup command does not run acceptance tests.
@@ -81,8 +83,12 @@ For a development lab on kind, the [Azurite fixture](fixtures/azurite.yaml) supp
 
 Use the Azure runner command above with `--gitops byo` or `--gitops managed`. Install `cmctl` on PATH. This alternative exercises the Argo-managed controller installation, private ACR Helm pull via workload identity, staging ACME, trusted production issuance, explicit renewal and the example app's approval tool through the real gateway. It creates a short-lived Azure Traffic Manager DNS alias under a generated test name. It requires public DNS, outbound Internet access, available CA quota and an operator allowed to push the test chart and create Traffic Manager profiles. A complete run for each mode provisions two independent labs. The default Azure runner still covers WAF, backend TLS and Key Vault.
 
+## Verify Container App ingress
+
+For HTTP ingress, follow the [client certificate checks](../../terraform/azure/stacks/services/README.md#container-app-client-certificates) from a caller that can reach the app. For internal ingress, also confirm that a caller outside the environment cannot reach the application.
+
 ## Verify an outbound Container App
 
-Set `GAIA_TEST_SUBSCRIPTION`, `GAIA_WORKER_GROUP` and `GAIA_WORKER_APP` to the subscription ID, resource group and app name of a deployed, always-running worker. Run `GAIA_WORKER_LIVE=1 go -C tests/terratest test -count=1 -run '^TestOutboundWorker$' .` from the repository root. It checks that ingress is disabled and that the latest active revision has a healthy, ready replica. For a bot deployment, separately exercise a real message and reply using a test platform token.
+Set `GAIA_TEST_SUBSCRIPTION`, `GAIA_WORKER_GROUP` and `GAIA_WORKER_APP` to the subscription ID, resource group and app name of a deployed, always-running worker. Sign into Azure CLI with access to the selected subscription. Run `GAIA_WORKER_LIVE=1 go -C tests/terratest test -count=1 -run '^TestOutboundWorker$' .` from the repository root. It checks that ingress is disabled, the minimum replica count is positive and the latest active revision has a healthy, ready replica. For a bot deployment, separately exercise a real message and reply using a test platform token.
 
 For a managed cache or a local Argo controller targeting AKS, follow [Qualify Azure Managed Redis and remote Argo CD](managed-redis.md).

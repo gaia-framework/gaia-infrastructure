@@ -26,7 +26,7 @@ module "argocd_registry_reader" {
 resource "azurerm_role_assignment" "argocd_pull" {
   count                = var.argocd_registry_reader == null ? 0 : 1
   scope                = module.images.id
-  role_definition_name = "AcrPull"
+  role_definition_name = module.images.pull_role_name
   principal_id         = module.argocd_registry_reader[0].principal_id
   principal_type       = "ServicePrincipal"
 }
