@@ -33,9 +33,13 @@ Keep other stacks’ resources outside this group's lifecycle. To remove a rehea
 
 ## Container App client certificates
 
-Existing configurations need no change. Ingress is internal by default. For a polling bot, set `container_app.enable_ingress = false` and omit `client_certificate_mode`. The default minimum and maximum replica counts are both one. Webhook receivers need a reachable authenticated route. Check that the sender can present a certificate before requiring one.
+**Internal HTTP ingress requires a client certificate by default.** This includes HTTP/2. External HTTP ingress leaves certificate handling at Azure's default (`"ignore"`) unless you set a mode. Authenticate external webhooks in the application and verify the sender supports client certificates before requiring one.
 
-For an HTTP service that accepts requests from other apps in its environment, add the certificate policy inside `container_app`. Set `external = true` only if callers outside that environment need access.
+**Upgrading from v1.1.0 or earlier?** Internal HTTP services that omit the mode will start rejecting callers without certificates after you apply. Review `terraform plan` first. To roll out gradually, set `client_certificate_mode = "accept"`, deploy and verify each client, then switch to `"require"`. [Ingress changes](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to) affect all revisions of the app.
+
+For a polling bot, set `container_app.enable_ingress = false` and omit `client_certificate_mode`. The default minimum and maximum replica counts are both one. The [Container App module](../../modules/containerapp) also supports raw TCP. Omit the mode for TCP.
+
+This example keeps the service internal and makes its client certificate requirement explicit.
 
 ```hcl
 container_app = {
@@ -50,11 +54,9 @@ container_app = {
 
 | Mode | What the HTTP ingress does |
 | --- | --- |
-| Omitted or `"ignore"` | Accepts clients without a certificate and drops client certificates before forwarding. |
+| `"ignore"` | Accepts clients without a certificate and drops client certificates before forwarding. |
 | `"accept"` | Forwards a client certificate when present and also allows requests without one. |
 | `"require"` | Rejects requests missing a certificate and forwards the presented certificate to the application. |
-
-The [Container App module](../../modules/containerapp) accepts the same argument directly. Omit it for raw TCP. [Ingress changes](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to) affect every revision of the app. Start with `"accept"` to verify clients, then switch to `"require"` when ready.
 
 **Verify caller identity in your application.** Azure terminates TLS at its proxy. Trust `X-Forwarded-Client-Cert` only from that ingress and [validate the certificate](https://learn.microsoft.com/en-us/azure/container-apps/mtls), including trust chain, validity and allowed identity. Test a request with no certificate, an untrusted certificate and an approved certificate. With `"require"`, ingress must block the first, the application must deny the second and the approved client should reach its authorized route.
 
@@ -65,7 +67,7 @@ curl --fail --silent --show-error "$CHECK_URL"
 curl --fail --silent --show-error --cert "$CLIENT_CERT" --key "$CLIENT_KEY" "$CHECK_URL"
 ```
 
-Repeat the second command with the untrusted pair. Confirm which requests reach the app and compare the verified client identity with the expected one. Avoid logging certificate headers or private keys. The first command should fail at the TLS handshake or ingress under `"require"`. To stop forwarding certificates, set `"ignore"` or remove the setting and reapply.
+Repeat the second command with the untrusted pair. Confirm which requests reach the app and compare the verified client identity with the expected one. Avoid logging certificate headers or private keys. The first command should fail at the TLS handshake or ingress under `"require"`. To restore the previous internal behavior, explicitly set `"ignore"` and reapply. Removing the mode restores `"require"` on internal HTTP ingress.
 
 ## Send MQTT diagnostics to Log Analytics
 
