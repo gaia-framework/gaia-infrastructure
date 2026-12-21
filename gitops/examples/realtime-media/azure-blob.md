@@ -42,7 +42,7 @@ Follow the [edge, DNS, capacity and namespace prerequisites](README.md#before-in
 
 ```sh
 MEDIA=gitops/examples/realtime-media
-python3 "$MEDIA/prepare.py" --api-tls --storage azure-blob \
+python3 "$MEDIA/prepare.py" --storage azure-blob \
   --azure-account "$STORAGE_ACCOUNT" --container "$RECORDING_CONTAINER" \
   --azure-account-key-file "$ACCOUNT_KEY_FILE" \
   --directory "$PRIVATE" --namespace "$NS" --rtc-ip "$RTC_IP" \

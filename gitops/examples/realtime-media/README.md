@@ -39,9 +39,9 @@ GAIA sends recording destination credentials to LiveKit when it requests a recor
 
 | Connection | Generator option | Kubernetes profile |
 | --- | --- | --- |
-| Private HTTPS to a TLS proxy in the LiveKit pod (recommended) | `--api-tls` | `seaweedfs-tls` or `azure-blob-tls` |
+| Private HTTPS to a TLS proxy in the LiveKit pod (recommended) | Omit `--livekit-api-url` | `seaweedfs-tls` or `azure-blob-tls` |
 | Your own private HTTPS endpoint trusted by GAIA | `--livekit-api-url https://livekit.internal.example.com` | `seaweedfs` or `base`, with your TLS termination and access rules |
-| Existing cluster HTTP with transport protection supplied separately, such as an encrypted mesh | Omit both options | Existing `seaweedfs`, `seaweedfs-concurrent` or `base` |
+| Existing cluster HTTP with transport protection supplied separately, such as an encrypted mesh | `--livekit-api-url "http://media-livekit.${NS}.svc:7880"` | Existing `seaweedfs`, `seaweedfs-concurrent` or `base` |
 
 The TLS profiles add a private Service port on 8443. Nginx forwards LiveKit RPCs to loopback in the same pod. Only the labeled GAIA pods below can reach 8443 through the supplied NetworkPolicy. Label your same-namespace signaling proxy pod template **`gaiaframework.com/media-signaling-proxy: "true"`** before installation so it can reach 7880. For a proxy in another namespace, replace that peer with a namespace selector and pod selector together. A node-level proxy uses node networking and can bypass pod policies. Verify the rules on your CNI, including a denied connection from an unrelated pod. Restrict who can create or relabel pods in this namespace.
 
@@ -77,7 +77,7 @@ NS=gaia-media
 PRIVATE="$HOME/.gaia/media-lab"
 kubectl create namespace "$NS"
 kubectl label node "$MEDIA_NODE" gaiaframework.com/media-edge=true
-python3 gitops/examples/realtime-media/prepare.py --api-tls \
+python3 gitops/examples/realtime-media/prepare.py \
   --directory "$PRIVATE" --namespace "$NS" --rtc-ip "$RTC_IP" \
   --viewer-url "wss://$MEDIA_HOST" --whip-url "https://$MEDIA_HOST/whip" \
   --webhook-url "$GAIA_WEBHOOK_URL"
@@ -93,7 +93,7 @@ Label exactly the node reached by `RTC_IP`. The operator directory contains sign
 
 ### Connect GAIA
 
-On the API and each worker that handles realtime media, use the generated `media-backend` Secret. For `--api-tls`, mount `media-api-trust` as shown. SeaweedFS also needs `media-staging-trust`. Omit the two `media-trust` entries for Azure Blob. The TLS profiles use one lab CA for both server certificates. The generated values target the stock GAIA backend configuration. An application with its own config maps these settings into `realtimeMedia` and enables canonical object storage. Pod template fragments for an application in the media namespace:
+On the API and each worker that handles realtime media, use the generated `media-backend` Secret. With the default TLS profiles, mount `media-api-trust` as shown. SeaweedFS also needs `media-staging-trust`. Omit the two `media-trust` entries for Azure Blob. The TLS profiles use one lab CA for both server certificates. The generated values target the stock GAIA backend configuration. An application with its own config maps these settings into `realtimeMedia` and enables canonical object storage. Pod template fragments for an application in the media namespace:
 
 ```yaml
 metadata:
@@ -120,6 +120,8 @@ Merge the fields with your application's settings. Enable permanent object stora
 For Argo CD, put the selected overlay and operator patches in your deployment repo and set the Application destination to the media namespace. Permit Deployments, Services, ConfigMaps, PVCs and NetworkPolicies there. Install the private configuration through your existing secret delivery mechanism before syncing the workloads. For an existing S3-compatible store, use `base/`, supply the LiveKit config and Redis ACL Secrets, and configure the bucket, credentials and CA trust for Egress and GAIA yourself. With managed LiveKit, configure the provider and recording destination in GAIA and at the provider directly.
 
 ### Upgrade an existing installation
+
+**Existing workloads keep running on their current profiles.** The generator only creates new installations. If your automation uses the old HTTP profiles, choose an option from the table above before generating a new directory. For a cluster with encrypted mesh transport, explicitly supply the original service URL. Otherwise select the TLS profile and mount the CA.
 
 1. Keep your existing Secrets and credentials. Do not rerun the fresh installation generator over them. In your secret manager, copy each existing `REALTIME_MEDIA_STAGING_*` setting to the same suffix under `REALTIME_MEDIA_TEMP_STORAGE_*`. For example, `REALTIME_MEDIA_STAGING_BUCKET` becomes `REALTIME_MEDIA_TEMP_STORAGE_BUCKET`. Resolve conflicting values before deploying. The stock backend reads the new names. Leave the old names temporarily if another version or a custom config still reads them.
 2. Roll the API and media workers and check both a recording and a snapshot. Remove the old names once all consumers have moved. This change alone requires no new certificate, registry, data transfer or storage replacement.

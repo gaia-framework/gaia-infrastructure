@@ -41,17 +41,17 @@ func TestMediaConfiguration(t *testing.T) {
 		flags    []string
 		expected []string
 	}{
-		{"compatible cluster default", nil, []string{
+		{"explicit cluster service", []string{"--livekit-api-url", "http://media-livekit.media.svc:7880"}, []string{
 			"API_URL=http://media-livekit.media.svc:7880", "ALLOW_INSECURE_CLUSTER_ENDPOINTS=true",
 		}},
-		{"private API", []string{"--api-tls"}, []string{
+		{"private API by default", nil, []string{
 			"API_URL=https://media-livekit.media.svc:8443", "ALLOW_INSECURE_CLUSTER_ENDPOINTS=false",
 			"NODE_EXTRA_CA_CERTS=/etc/gaia/media-api/ca.crt",
 		}},
 		{"operator TLS", []string{"--livekit-api-url", "https://private.example.com"}, []string{
 			"API_URL=https://private.example.com", "ALLOW_INSECURE_CLUSTER_ENDPOINTS=false",
 		}},
-		{"cluster webhook", []string{"--api-tls", "--webhook-url", "http://app.media.svc:3001/webhook"}, []string{
+		{"cluster webhook", []string{"--webhook-url", "http://app.media.svc:3001/webhook"}, []string{
 			"API_URL=https://media-livekit.media.svc:8443", "ALLOW_INSECURE_CLUSTER_ENDPOINTS=true",
 		}},
 	} {
@@ -81,7 +81,7 @@ func TestMediaConfiguration(t *testing.T) {
 					require.Contains(t, string(env), "TEMP_STORAGE_ENDPOINT=https://media-seaweedfs.media.svc:8333")
 					require.Contains(t, string(rendered), "name: media-staging-trust")
 				}
-				if slices.Contains(tc.flags, "--api-tls") {
+				if !slices.Contains(tc.flags, "--livekit-api-url") {
 					require.Contains(t, string(rendered), "name: media-api-tls")
 					require.Contains(t, string(rendered), "name: media-api-trust")
 					require.NoError(t, exec.CommandContext(t.Context(), "openssl", "verify",
@@ -100,7 +100,9 @@ func TestMediaConfiguration(t *testing.T) {
 		{"--livekit-api-url", "http://public.example.com"},
 		{"--livekit-api-url", "https://user:password@example.com"},
 		{"--livekit-api-url", "https://private.example.com?token=no"},
-		{"--api-tls", "--livekit-api-url", "https://private.example.com"},
+		{"--livekit-api-url", "http://media-livekit.other.svc:7880"},
+		{"--livekit-api-url", "http://media-livekit.media.svc:8080"},
+		{"--livekit-api-url", "http://media-livekit.media.svc:7880/rtc"},
 		{"--webhook-url", "http://app.svc.example.com/webhook"},
 		{"--webhook-url", "http://127.0.0.1/webhook"},
 		{"--webhook-url", "http://2130706433/webhook"},

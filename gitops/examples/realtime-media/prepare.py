@@ -177,9 +177,10 @@ def main():
     p.add_argument("--viewer-url", required=True)
     p.add_argument("--whip-url", required=True)
     p.add_argument("--webhook-url", required=True)
-    api = p.add_mutually_exclusive_group()
-    api.add_argument("--api-tls", action="store_true", help="Issue a private certificate for the API TLS overlay")
-    api.add_argument("--livekit-api-url", help="Operator-managed HTTPS endpoint for the LiveKit API")
+    p.add_argument(
+        "--livekit-api-url",
+        help="Use an operator-managed HTTPS endpoint or the original mesh-protected cluster service instead of generating API TLS",
+    )
     p.add_argument("--storage", choices=["seaweedfs", "azure-blob"], default="seaweedfs")
     p.add_argument("--azure-account")
     p.add_argument("--container")
@@ -202,15 +203,14 @@ def main():
         p.error("Use HTTPS for webhooks outside Kubernetes")
     if viewer.path not in ("", "/") or not whip.path.endswith("/whip"):
         p.error("Supply a viewer base URL and a WHIP endpoint ending in /whip")
-    if args.livekit_api_url is not None:
-        endpoint(p, args.livekit_api_url, {"https"})
-        api_url = args.livekit_api_url
-    elif args.api_tls:
-        api_url = f"https://media-livekit.{ns}.svc:8443"
-    else:
-        # Existing installations can secure this hop transparently with a service mesh.
-        api_url = f"http://media-livekit.{ns}.svc:7880"
-        print("Using the cluster HTTP API. Protect this hop with a mesh or select --api-tls.")
+    service = f"media-livekit.{ns}.svc"
+    issue_api_certificate = args.livekit_api_url is None
+    api_url = f"https://{service}:8443" if issue_api_certificate else args.livekit_api_url
+    api = endpoint(p, api_url, {"https", "http"})
+    if api.scheme == "http":
+        if api.hostname != service or api.port != 7880 or api.path not in ("", "/"):
+            p.error("HTTP is restricted to the original LiveKit service on port 7880 in this namespace")
+        print("Using the original cluster HTTP API. Protect transport with an encrypted service mesh.")
     out = args.directory.resolve()
     if any((d / ".git").exists() for d in [out, *out.parents]):
         p.error("Select a new private directory outside a Git checkout")
@@ -276,11 +276,11 @@ def main():
         "REALTIME_MEDIA_WEBSOCKET_URL": args.viewer_url,
         "REALTIME_MEDIA_WEBHOOK_PUBLIC_URL": args.webhook_url,
         "REALTIME_MEDIA_ALLOW_INSECURE_CLUSTER_ENDPOINTS": str(
-            api_url.startswith("http:") or webhook.scheme == "http"
+            api.scheme == "http" or webhook.scheme == "http"
         ).lower(),
     }
     env.update(azure if azure is not None else prepare_seaweed(out, ns, write))
-    if args.api_tls:
+    if issue_api_certificate:
         issue_certificate(out, write, "media-livekit", ns, "api-")
         env["NODE_EXTRA_CA_CERTS"] = "/etc/gaia/media-api/ca.crt"
     write("backend.env", "".join(f"{k}={v}\n" for k, v in env.items()))
@@ -307,7 +307,7 @@ def main():
             },
         ])
         manifest["configMapGenerator"] = [{"name": "media-staging-trust", "files": ["ca.crt"]}]
-    if args.api_tls:
+    if issue_api_certificate:
         manifest["secretGenerator"].append({
             "name": "media-api-tls",
             "type": "kubernetes.io/tls",
