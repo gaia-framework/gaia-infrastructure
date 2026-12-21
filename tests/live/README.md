@@ -2,6 +2,8 @@
 
 Run this explicitly when changing the AKS stack, Azure gateway manifests or identity wiring. It provisions billable resources in the selected Azure subscription. Ordinary Terraform and render tests require no Azure deployment.
 
+The launcher owns a fresh Basic registry and writes test image and chart tags. To qualify private connectivity or a shared registry, use the [registry acceptance procedure](../../terraform/azure/registry.md#verify-the-deployment) directly against disposable stacks. Keep the launcher isolated from operator-owned content.
+
 Install Azure CLI, Terraform, kubectl, Helm and the Go version in [the test module](../terratest/go.mod). The launcher generates its private test certificates with Go. The default run checks both gateways before and after enabling backend TLS. The GitOps modes run the private chart, certificate and approval checks. The optional [gateway test guide](../terratest/README.md) covers Argo self-healing, route recreation and controller cleanup. Sign in to the intended subscription. Use a region that supports Application Gateway for Containers, a public IPv4 address from which your test runner can reach the AKS API, and quota for two nodes. The operator needs resource provisioning, scoped role assignment, source ACR read and target ACR import permissions. The controller uses workload identity. The synthetic vault permits the runner and the test cluster's egress IP.
 
 Put the Go installation on an absolute, trusted PATH outside the checkout. The runner resolves symlinks and pins the executable before provisioning. On Unix it rejects world-writable installations. On Windows, restrict write access to the toolchain directory using its ACLs. The cleanup command does not run acceptance tests.

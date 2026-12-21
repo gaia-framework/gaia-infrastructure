@@ -34,6 +34,13 @@ variable "virtual_network_subnet_id" {
   default     = null
 }
 
+variable "vnet_image_pull_enabled" {
+  description = "Route container image pulls through the app's integrated subnet."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "pull_identity" {
   type = object({ id = string, client_id = string })
 }

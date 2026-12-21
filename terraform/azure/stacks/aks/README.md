@@ -4,7 +4,7 @@ Before deploying a distributed backend, [prepare shared application storage](../
 
 After cluster bootstrap, deploy the GAIA workload with the required workflow profiles. The optional self-hosted Temporal server has a separate release, PostgreSQL stores and namespace. [Workflow GitOps examples](../../../../gitops/examples/workflows)
 
-This root provisions Azure CNI networking, an AKS cluster with workload identity and OIDC, and ACR with a scoped kubelet pull grant. Choose non-overlapping address ranges, VM capacity, the Azure region and your API-server operator IPv4. Use `names` to specify your own Azure names and `tags` for ownership and billing. Check the cluster and node resource group names are new. Run `terraform init`, then review and apply a saved plan with a private variables file.
+This root provisions Azure CNI networking, an AKS cluster with workload identity and OIDC, and a kubelet pull grant on a new or existing Azure Container Registry (ACR). Choose non-overlapping address ranges, VM capacity, the Azure region and your API-server operator IPv4. Use `names` to specify your own Azure names and `tags` for ownership and billing. Check the cluster and node resource group names are new. Run `terraform init`, then review and apply a saved plan with a private variables file.
 
 ```hcl
 subscription_id = "<subscription-id>"
@@ -14,7 +14,26 @@ region          = "eastus2"
 gateway_modes   = [] # Select ["byo"] or ["managed"] to provision Azure ingress.
 ```
 
-Import or push your release image into the registry from `terraform output -raw registry`. Verify the destination digest. Use `az aks get-credentials -g <resource-group> -n <cluster> --file <private-kubeconfig>` and set `KUBECONFIG` in your deployment shell. Confirm the active context before applying manifests.
+### Choose a registry
+
+Omit `registry` to create an authenticated Basic registry with a public endpoint. For a new private Premium registry, set `registry = { private_access = true }`. To use an operator-owned registry, provide its resource ID and match its public network setting. This example connects to a private registry and enables the optional [Argo CD chart reader](../../../../gitops/bootstrap/README.md).
+
+```hcl
+registry = {
+  existing_id          = "/subscriptions/<subscription-id>/resourceGroups/registry/providers/Microsoft.ContainerRegistry/registries/exampleimages"
+  private_access       = true
+  endpoint_subnet_cidr = "10.41.6.0/27"
+}
+argocd_registry_reader = { identity_name = "chart-reader" }
+```
+
+For an existing public registry use just `existing_id`. Keep it outside both AKS resource groups. Omit `names.registry` when reusing a registry. The stack owns its pull grants, and, for private access, a dedicated endpoint subnet, private endpoint, DNS zone and VNet link. It leaves an external registry with its owner. For a custom network, choose a free range inside `vnet_cidr` separate from nodes and gateways. The default range is `10.41.6.0/27`. Override `names.subnets.registry` to rename the subnet. Private Link changes the registry connection only. The AKS API and optional gateways keep their own access settings.
+
+Use `terraform output -raw registry` as the login server for both images and chart sources. Import or push your release from a trusted publisher with write access and verify the destination digest. A private endpoint requires a publisher with network and DNS access to the registry and data endpoints. Keep publishing credentials separate from the pull identities. See [registry access](../../registry.md) for permissions and ownership.
+
+Use `az aks get-credentials -g <resource-group> -n <cluster> --file <private-kubeconfig>` and set `KUBECONFIG` in your deployment shell. Confirm the active context before applying manifests. For private access verify the registry and regional data hostnames resolve to private addresses from the cluster. Deploy a workload pinned to the registry digest without pull secrets, verify the running image ID and request its health route. If using Argo CD, verify its Application reports **Synced / Healthy** against the same registry. A deployment with an image already cached on a node can mask a pull failure. Use a fresh digest or `imagePullPolicy: Always` during acceptance.
+
+If a new deployment reports `ErrImagePull`, inspect the pod events. During initial role propagation, the kubelet can succeed on its next retry. For persistent failures check the kubelet's role, image digest, network access and both DNS records. The kubelet and Argo CD use separate identities. A successful chart sync alone does not confirm the workload can start.
 
 ### Optional workspace pool
 

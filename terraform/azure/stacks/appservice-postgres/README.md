@@ -1,6 +1,34 @@
 # App Service and PostgreSQL
 
-This root creates a private container registry, an image-pull identity scoped to it, a PostgreSQL Flexible Server, and two Linux web apps. By default the apps share one new Linux plan. To use a plan you already own, set `existing_plan_id` before the first apply and match `app_service_region` to its location. The owner of an external plan keeps its lifecycle. Switching a deployed stack from an owned plan to an external ID requires a separately reviewed state migration.
+This root creates a Basic Azure Container Registry (ACR), a managed identity for image pulls, a PostgreSQL Flexible Server and two Linux web apps. By default the registry requires authentication over a public endpoint and the apps share one new Linux plan. To reuse an existing plan, set `existing_plan_id` before the first apply and match `app_service_region` to its location. The owner of an external plan keeps its lifecycle. Switching a deployed stack from an owned plan to an external ID requires a separately reviewed state migration.
+
+### Choose how both sites pull images
+
+Omit `registry` to keep the Basic default. Review [registry ownership and permissions](../../registry.md) before choosing a different mode. To give the API and frontend private access, register `Microsoft.Network` and add this to your variables before the first apply.
+
+```hcl
+registry = {
+  private_access = true
+  vnet_cidr      = "10.43.0.0/24"
+}
+```
+
+The stack provisions Premium ACR with public network access disabled. It creates a VNet in the App Service region with separate subnets for App Service integration and the registry private endpoint. The private DNS zone resolves the registry and its data endpoints within that network. Both sites use their managed identity and route image pulls through the VNet. This changes outbound connectivity for **both** sites. Inbound restrictions and the PostgreSQL firewall remain separate.
+
+Choose a non-overlapping IPv4 range of /24 or larger, or omit `vnet_cidr` for the value shown. To reuse a VNet, provide both `api_virtual_network_subnet_id` and `registry.endpoint_subnet_id` instead. The first must be delegated to `Microsoft.Web/serverFarms`. The second must be a different, non-delegated subnet in the same VNet. The stack links its own `privatelink.azurecr.io` zone, so use a VNet without an existing link for that domain. Check custom DNS forwarding, routes and firewall rules before deployment.
+
+To reuse a registry owned by another deployment, supply its resource ID. Set `private_access = true` for an existing private Premium registry. Omit the flag for a registry that accepts authenticated public connections.
+
+```hcl
+registry = {
+  existing_id    = "/subscriptions/<subscription-id>/resourceGroups/<shared-group>/providers/Microsoft.ContainerRegistry/registries/<registry-name>"
+  private_access = true
+}
+```
+
+Keep the existing registry outside this stack's resource group. Omit `names.registry` when using `existing_id`. The deployment identity needs permission to read the registry, grant the pull role and approve a private endpoint when selected. The registry owner keeps control of network access, credentials and images. Review state and retention before switching ownership on an existing deployment. A plan that removes a stack-owned registry can delete all its images.
+
+For a private registry, publish from a runner with network access and private DNS resolution. Another option is [Azure's server-side image import](https://learn.microsoft.com/azure/container-registry/container-registry-import-images) when the registry allows trusted services and your identity has import rights. An internet-only runner cannot push directly. See [App Service container configuration](https://learn.microsoft.com/azure/app-service/configure-custom-container) for image pull routing.
 
 ### Provision and deploy
 
@@ -35,9 +63,9 @@ Use a TLS-verified `psql` connection as the deployment/database owner. Set `PGHO
 
 ### Private workflow services
 
-Set `api_virtual_network_subnet_id` to an existing subnet in the App Service region delegated to `Microsoft.Web/serverFarms`. The API can then connect to private endpoints such as a self-hosted Temporal frontend. Configure DNS, routes and network rules so the API can reach the endpoint and port. The frontend web app uses its ordinary outbound connection. [App Service VNet integration](https://learn.microsoft.com/en-us/azure/app-service/configure-vnet-integration-enable)
+Set `api_virtual_network_subnet_id` to an existing subnet in the App Service region delegated to `Microsoft.Web/serverFarms`. The API can then connect to private endpoints such as a self-hosted Temporal frontend. Configure DNS, routes and network rules so the API can reach the endpoint and port. With public registry access, this setting integrates the API alone. With private registry access, follow the subnet requirements above and restrict access to private services accordingly. [App Service VNet integration](https://learn.microsoft.com/en-us/azure/app-service/configure-vnet-integration-enable)
 
-Before retiring that subnet, clear `api_virtual_network_subnet_id` and apply while the API site still exists. Azure can retain a service association link if the site is deleted while connected. [Removing an orphaned App Service subnet association](https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration#cleaning-up-orphaned-service-association-links-sal)
+Before retiring an API-only integration subnet, clear `api_virtual_network_subnet_id` and apply while the API site still exists. Azure can retain a service association link if a site is deleted while connected. Keep private image routing active while either site needs to pull from a private registry. [Removing an orphaned App Service subnet association](https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration#cleaning-up-orphaned-service-association-links-sal)
 
 ### Optional configuration mount
 

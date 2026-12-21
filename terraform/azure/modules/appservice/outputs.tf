@@ -5,3 +5,4 @@ output "key_vault_reference_identity_id" {
   value       = var.key_vault_reference_identity_id == null ? null : azurerm_linux_web_app.app.key_vault_reference_identity_id
 }
 output "virtual_network_subnet_id" { value = azurerm_linux_web_app.app.virtual_network_subnet_id }
+output "vnet_image_pull_enabled" { value = azurerm_linux_web_app.app.vnet_image_pull_enabled }

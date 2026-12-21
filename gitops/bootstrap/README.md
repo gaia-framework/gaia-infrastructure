@@ -4,14 +4,23 @@ For local Kubernetes, follow the [Terraform Argo CD installation](../../terrafor
 
 ### Identity and controllers
 
-1. In the [AKS stack](../../terraform/azure/stacks/aks) enable the desired gateway mode and set `argocd_registry_reader = { identity_name = "chart-reader" }`. Terraform binds the cluster OIDC issuer and the repo-server's exact namespace and service account to a managed identity and grants it AcrPull on the stack's registry. Use a registry containing only charts/images that identity may read. The kubelet has its own identity for pulling workload images.
-2. Copy the GitOps files to your trusted deployment repository. Set `clientId` in [argocd-azure/settings.env](argocd-azure/settings.env) from the Terraform output `argocd_registry_reader_client_id`. Set `chartRepository` to your registry host and chart prefix, e.g. `registry.example.com/charts`. Keep the project name and URL consistent with your workload AppProject and Application. The repository Secret holds configuration only. The pod receives a short-lived federated token. The examples target namespace `argocd` and service account `argocd-repo-server`. If you customize either, change both the Kubernetes manifests and Terraform subject.
-3. Set `controllerClientId` in [controllers/settings.env](controllers/settings.env) from `controller_client_id`. Select the intended context explicitly. Install the pinned Argo CD Core manifests and Gateway API first.
+1. In the [AKS stack](../../terraform/azure/stacks/aks) select a gateway mode if needed and set `argocd_registry_reader = { identity_name = "chart-reader" }`. Terraform binds the cluster OIDC issuer and the repo-server's exact namespace and service account to a managed identity and grants it the [pull role for the selected registry](../../terraform/azure/registry.md). Use a registry containing only charts/images that identity may read. The kubelet has its own identity for pulling workload images.
+2. Copy the GitOps files to your trusted deployment repository. Set `clientId` in [argocd-azure/settings.env](argocd-azure/settings.env) from the Terraform output `argocd_registry_reader_client_id`. Set `chartRepository` to the host from `terraform output -raw registry` followed by your chart prefix, e.g. `registry.example.com/charts`. For Private Link, verify that the repo-server resolves the registry and regional data hosts to their private addresses. Keep the project name and URL consistent with your workload AppProject and Application. The repository Secret holds configuration only. The pod receives a short-lived federated token. The examples target namespace `argocd` and service account `argocd-repo-server`. If you customize either, change both the Kubernetes manifests and Terraform subject.
+3. Select the intended context explicitly and install the pinned Argo CD Core manifests.
 
 ```sh
 kubectl --context "$CONTEXT" create namespace argocd
 kubectl --context "$CONTEXT" apply --server-side -k gitops/bootstrap/argocd-azure
 kubectl --context "$CONTEXT" -n argocd rollout status deploy/argocd-repo-server
+```
+
+If you only need registry access, continue with the [private Helm chart](../examples/private-helm). The chart source must match the repository and project configured above.
+
+### Optional gateway controllers
+
+For a cluster with a gateway mode enabled, set `controllerClientId` in [controllers/settings.env](controllers/settings.env) from `terraform output -raw controller_client_id`. Sync the Gateway API before installing controllers.
+
+```sh
 kubectl --context "$CONTEXT" apply -f gitops/bootstrap/controllers/project.yaml -f gitops/bootstrap/controllers/gateway-api.yaml
 kubectl --context "$CONTEXT" -n argocd wait application/gateway-api --for=jsonpath='{.status.sync.status}'=Synced --timeout=10m
 kubectl --context "$CONTEXT" apply -k gitops/bootstrap/controllers

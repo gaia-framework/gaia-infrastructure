@@ -1,4 +1,5 @@
 mock_provider "azurerm" {}
+mock_provider "azapi" {}
 
 override_module {
   target = module.aks
@@ -28,6 +29,73 @@ run "standard_aks" {
     error_message = "Ordinary AKS should only create the node subnet."
   }
 }
+run "new_private_registry_with_gateways" {
+  command = plan
+  variables {
+    registry               = { private_access = true, endpoint_subnet_cidr = "10.41.7.0/27" }
+    gateway_modes          = ["byo", "managed"]
+    argocd_registry_reader = { identity_name = "charts" }
+  }
+  assert {
+    condition = (
+      length(module.network.subnet_ids) == 4 && contains(keys(module.network.subnet_ids), "registry") &&
+      azurerm_role_assignment.pull.role_definition_name == "AcrPull" &&
+      azurerm_role_assignment.argocd_pull[0].role_definition_name == "AcrPull"
+    )
+    error_message = "Private access must add its own endpoint subnet and keep separate kubelet and Argo pull grants."
+  }
+}
+
+run "existing_private_registry" {
+  command = plan
+  variables {
+    registry = {
+      existing_id    = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/registry/providers/Microsoft.ContainerRegistry/registries/sharedcharts"
+      private_access = true
+    }
+    argocd_registry_reader = { identity_name = "charts" }
+  }
+  override_data {
+    target = module.images.data.azapi_resource.existing
+    values = {
+      output = {
+        sku = { name = "Premium" }
+        properties = {
+          loginServer         = "sharedcharts.azurecr.io"
+          publicNetworkAccess = "Disabled"
+          roleAssignmentMode  = "AbacRepositoryPermissions"
+        }
+      }
+    }
+  }
+  assert {
+    condition = (
+      azurerm_role_assignment.pull.role_definition_name == "Container Registry Repository Reader" &&
+      azurerm_role_assignment.argocd_pull[0].role_definition_name == "Container Registry Repository Reader" &&
+      contains(keys(module.network.subnet_ids), "registry") &&
+      azurerm_role_assignment.pull.scope == var.registry.existing_id &&
+      azurerm_role_assignment.argocd_pull[0].scope == var.registry.existing_id
+    )
+    error_message = "Both Azure identities need a pull grant on the selected external registry."
+  }
+}
+
+run "invalid_registry_subnet" {
+  command = plan
+  variables {
+    registry = { private_access = true, endpoint_subnet_cidr = "invalid" }
+  }
+  expect_failures = [var.registry]
+}
+
+run "registry_subnet_too_small" {
+  command = plan
+  variables {
+    registry = { private_access = true, endpoint_subnet_cidr = "10.41.6.0/30" }
+  }
+  expect_failures = [var.registry]
+}
+
 run "workspace_pool_requires_network_policy" {
   command = plan
   variables {
