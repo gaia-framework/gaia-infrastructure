@@ -17,9 +17,62 @@ run "default_internal_ingress" {
   assert {
     condition = (
       !azurerm_container_app.this.ingress[0].external_enabled &&
-      azurerm_container_app.this.ingress[0].client_certificate_mode == null
+      azurerm_container_app.this.ingress[0].client_certificate_mode == "require"
     )
-    error_message = "Keep existing apps internal and leave their certificate setting unset."
+    error_message = "Internal HTTP ingress must require a client certificate by default."
+  }
+}
+
+run "internal_http2_with_null_mode" {
+  command = plan
+  module { source = "../../modules/containerapp" }
+  variables {
+    ingress_transport       = "http2"
+    client_certificate_mode = null
+  }
+  assert {
+    condition     = azurerm_container_app.this.ingress[0].client_certificate_mode == "require"
+    error_message = "A null mode forwarded by the services stack must keep the internal HTTP default."
+  }
+}
+
+run "default_external_ingress" {
+  command = plan
+  module { source = "../../modules/containerapp" }
+  variables { ingress_external_enabled = true }
+  assert {
+    condition     = azurerm_container_app.this.ingress[0].client_certificate_mode == null
+    error_message = "External HTTP ingress must leave certificate handling unset unless configured."
+  }
+}
+
+run "worker_without_ingress" {
+  command = plan
+  module { source = "../../modules/containerapp" }
+  variables { enable_ingress = false }
+  assert {
+    condition     = length(azurerm_container_app.this.ingress) == 0
+    error_message = "An outbound worker must not acquire an ingress endpoint."
+  }
+}
+
+run "default_tcp_ingress" {
+  command = plan
+  module { source = "../../modules/containerapp" }
+  variables { ingress_transport = "tcp" }
+  assert {
+    condition     = azurerm_container_app.this.ingress[0].client_certificate_mode == null
+    error_message = "Raw TCP must not receive an HTTP certificate policy."
+  }
+}
+
+run "internal_accept_during_rollout" {
+  command = plan
+  module { source = "../../modules/containerapp" }
+  variables { client_certificate_mode = "accept" }
+  assert {
+    condition     = azurerm_container_app.this.ingress[0].client_certificate_mode == "accept"
+    error_message = "An explicit rollout policy must override the internal default."
   }
 }
 

@@ -1,3 +1,8 @@
+locals {
+  http_ingress                    = var.enable_ingress && var.ingress_transport != "tcp"
+  default_client_certificate_mode = local.http_ingress && !var.ingress_external_enabled ? "require" : null
+}
+
 resource "azurerm_container_app_environment" "this" {
   count               = var.existing_environment_id == null ? 1 : 0
   tags                = var.tags
@@ -54,7 +59,7 @@ resource "azurerm_container_app" "this" {
 
   lifecycle {
     precondition {
-      condition     = var.client_certificate_mode == null || (var.enable_ingress && var.ingress_transport != "tcp")
+      condition     = var.client_certificate_mode == null || local.http_ingress
       error_message = "client_certificate_mode needs HTTP ingress. Omit it for a worker without ingress or for TCP."
     }
   }
@@ -65,7 +70,7 @@ resource "azurerm_container_app" "this" {
       external_enabled        = var.ingress_external_enabled
       target_port             = var.ingress_target_port
       transport               = var.ingress_transport
-      client_certificate_mode = var.client_certificate_mode
+      client_certificate_mode = var.client_certificate_mode != null ? var.client_certificate_mode : local.default_client_certificate_mode
       traffic_weight {
         percentage      = 100
         latest_revision = true

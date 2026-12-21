@@ -17,7 +17,11 @@ variable "env_vars" {
 variable "min_replicas" { default = 1 }
 variable "max_replicas" { default = 1 }
 variable "revision_mode" { default = "Single" }
-variable "ingress_external_enabled" { default = false }
+variable "ingress_external_enabled" {
+  type     = bool
+  default  = false
+  nullable = false
+}
 variable "enable_ingress" {
   type    = bool
   default = true
@@ -27,7 +31,7 @@ variable "ingress_transport" { default = "auto" }
 variable "client_certificate_mode" {
   type        = string
   default     = null
-  description = "HTTP ingress client certificate policy. Omit for the Azure default (ignore)."
+  description = "Internal HTTP ingress defaults to require. External HTTP ingress uses the Azure default (ignore). Omit for TCP or disabled ingress."
 
   validation {
     condition     = var.client_certificate_mode == null ? true : contains(["ignore", "accept", "require"], var.client_certificate_mode)
