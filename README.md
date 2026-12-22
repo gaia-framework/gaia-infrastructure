@@ -1,6 +1,6 @@
 # GAIA infrastructure
 
-[![Validate infrastructure](https://github.com/gaia-framework/gaia-infrastructure/actions/workflows/validate.yml/badge.svg?branch=master)](https://github.com/gaia-framework/gaia-infrastructure/actions/workflows/validate.yml) [![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=gaia-framework_gaia-infrastructure&metric=alert_status)](https://sonarcloud.io/dashboard?id=gaia-framework_gaia-infrastructure)
+[![Infrastructure validation on master](https://github.com/gaia-framework/gaia-infrastructure/actions/workflows/validate.yml/badge.svg?branch=master)](https://github.com/gaia-framework/gaia-infrastructure/actions/workflows/validate.yml) [![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=gaia-framework_gaia-infrastructure&metric=alert_status)](https://sonarcloud.io/dashboard?id=gaia-framework_gaia-infrastructure)
 
 Use this repository to provision GAIA infrastructure on Azure or deploy GAIA to Kubernetes from Git.
 
