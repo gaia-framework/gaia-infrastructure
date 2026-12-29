@@ -14,8 +14,10 @@ import (
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
+	appsclient "k8s.io/client-go/kubernetes/typed/apps/v1"
 )
 
 func TestWorkerRedisRecovery(t *testing.T) {
@@ -23,6 +25,24 @@ func TestWorkerRedisRecovery(t *testing.T) {
 		t.Skip("requires a disposable distributed GAIA installation")
 	}
 	exerciseWorkerRecovery(t, false)
+}
+
+func fixtureProcessing(ctx context.Context, client kubernetes.Interface, ns string, fixture types.UID, title string) (bool, error) {
+	pods, err := readyOwnedPods(ctx, client, ns, fixture)
+	if err != nil {
+		return false, err
+	}
+	for _, p := range pods {
+		since := int64(300)
+		log, err := client.CoreV1().Pods(ns).GetLogs(p.Name, &core.PodLogOptions{SinceSeconds: &since}).DoRaw(ctx)
+		if err != nil {
+			return false, err
+		}
+		if strings.Contains(string(log), title) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func exerciseWorkerRecovery(t *testing.T, managed bool) {
@@ -100,21 +120,7 @@ func exerciseWorkerRecovery(t *testing.T, managed bool) {
 	fixture, err := ds.Get(ctx, "recovery-model", metav1.GetOptions{})
 	require.NoError(t, err)
 	require.NoError(t, wait.PollUntilContextTimeout(ctx, time.Second, 90*time.Second, true, func(ctx context.Context) (bool, error) {
-		pods, err := readyOwnedPods(ctx, client, ns, fixture.UID)
-		if err != nil {
-			return false, err
-		}
-		for _, p := range pods {
-			since := int64(300)
-			log, err := client.CoreV1().Pods(ns).GetLogs(p.Name, &core.PodLogOptions{SinceSeconds: &since}).DoRaw(ctx)
-			if err != nil {
-				return false, err
-			}
-			if strings.Contains(string(log), title) {
-				return true, nil
-			}
-		}
-		return false, nil
+		return fixtureProcessing(ctx, client, ns, fixture.UID, title)
 	}), "fixture must be processing this run before interruption")
 	require.NotContains(t, []string{"completed", "failed", "cancelled"}, status(id))
 	grace := int64(1)
@@ -168,22 +174,11 @@ func exerciseRedisOutage(t *testing.T, client kubernetes.Interface, ns, apiName,
 		return err
 	}
 	ready := func(ctx context.Context, after bool) (bool, error) {
-		rs, e := states.Get(ctx, redis, metav1.GetOptions{})
-		if e != nil {
-			return false, e
+		counts, err := readRecoveryReplicas(ctx, states, ds, redis, worker, apiName)
+		if err != nil {
+			return false, err
 		}
-		w, e := ds.Get(ctx, worker, metav1.GetOptions{})
-		if e != nil {
-			return false, e
-		}
-		a, e := ds.Get(ctx, apiName, metav1.GetOptions{})
-		if e != nil {
-			return false, e
-		}
-		if after {
-			return rs.Status.ReadyReplicas == 1 && w.Status.ReadyReplicas == 1 && a.Status.ReadyReplicas >= baseline, nil
-		}
-		return rs.Status.ReadyReplicas == 0 && w.Status.ReadyReplicas == 0 && a.Status.ReadyReplicas == 0, nil
+		return counts.ready(after, baseline), nil
 	}
 	// Register restoration before the request: a lost response can still have scaled Redis down.
 	restored := false
@@ -204,4 +199,31 @@ func exerciseRedisOutage(t *testing.T, client kubernetes.Interface, ns, apiName,
 	require.NoError(t, scale(ctx, 0, 1))
 	restored = true
 	require.NoError(t, wait.PollUntilContextTimeout(ctx, time.Second, 5*time.Minute, true, func(c context.Context) (bool, error) { return ready(c, true) }))
+}
+
+type recoveryReplicas struct {
+	redis, worker, api int32
+}
+
+func readRecoveryReplicas(ctx context.Context, states appsclient.StatefulSetInterface, ds appsclient.DeploymentInterface, redis, worker, apiName string) (recoveryReplicas, error) {
+	rs, e := states.Get(ctx, redis, metav1.GetOptions{})
+	if e != nil {
+		return recoveryReplicas{}, e
+	}
+	w, e := ds.Get(ctx, worker, metav1.GetOptions{})
+	if e != nil {
+		return recoveryReplicas{}, e
+	}
+	a, e := ds.Get(ctx, apiName, metav1.GetOptions{})
+	if e != nil {
+		return recoveryReplicas{}, e
+	}
+	return recoveryReplicas{redis: rs.Status.ReadyReplicas, worker: w.Status.ReadyReplicas, api: a.Status.ReadyReplicas}, nil
+}
+
+func (r recoveryReplicas) ready(after bool, baseline int32) bool {
+	if after {
+		return r.redis == 1 && r.worker == 1 && r.api >= baseline
+	}
+	return r.redis == 0 && r.worker == 0 && r.api == 0
 }

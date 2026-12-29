@@ -54,25 +54,7 @@ func TestRemoteArgoReconciliation(t *testing.T) {
 		if e != nil {
 			return false, e
 		}
-		field := func(parts ...string) string { v, _, _ := unstructured.NestedString(a.Object, parts...); return v }
-		require.Equal(t, target.Host, field("spec", "destination", "server"))
-		require.Equal(t, ns, field("spec", "destination", "namespace"))
-		heal, _, _ := unstructured.NestedBool(a.Object, "spec", "syncPolicy", "automated", "selfHeal")
-		require.True(t, heal)
-		if field("status", "sync", "revision") != revision || field("status", "sync", "status") != "Synced" || field("status", "health", "status") != "Healthy" {
-			return false, nil
-		}
-		resources, _, e := unstructured.NestedSlice(a.Object, "status", "resources")
-		if e != nil {
-			return false, e
-		}
-		for _, x := range resources {
-			m, ok := x.(map[string]any)
-			if ok && m["kind"] == "Deployment" && m["name"] == name && m["namespace"] == ns {
-				return true, nil
-			}
-		}
-		return false, nil
+		return remoteAppReady(t, a, target.Host, ns, revision, name)
 	}
 	require.NoError(t, wait.PollUntilContextTimeout(ctx, 2*time.Second, 5*time.Minute, true, healthy))
 	ds := work.AppsV1().Deployments(ns)
@@ -121,4 +103,27 @@ func TestRemoteArgoReconciliation(t *testing.T) {
 		}
 		return healthy(c)
 	}))
+}
+
+func remoteAppReady(t *testing.T, a *unstructured.Unstructured, host, ns, revision, name string) (bool, error) {
+	t.Helper()
+	field := func(parts ...string) string { v, _, _ := unstructured.NestedString(a.Object, parts...); return v }
+	require.Equal(t, host, field("spec", "destination", "server"))
+	require.Equal(t, ns, field("spec", "destination", "namespace"))
+	heal, _, _ := unstructured.NestedBool(a.Object, "spec", "syncPolicy", "automated", "selfHeal")
+	require.True(t, heal)
+	if field("status", "sync", "revision") != revision || field("status", "sync", "status") != "Synced" || field("status", "health", "status") != "Healthy" {
+		return false, nil
+	}
+	resources, _, e := unstructured.NestedSlice(a.Object, "status", "resources")
+	if e != nil {
+		return false, e
+	}
+	for _, x := range resources {
+		m, ok := x.(map[string]any)
+		if ok && m["kind"] == "Deployment" && m["name"] == name && m["namespace"] == ns {
+			return true, nil
+		}
+	}
+	return false, nil
 }
