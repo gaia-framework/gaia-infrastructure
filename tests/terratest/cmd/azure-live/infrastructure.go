@@ -105,8 +105,15 @@ func (l *lab) provision() error {
 	if err != nil {
 		return err
 	}
+	if err := l.loadProvisionOutputs(data); err != nil {
+		return err
+	}
+	return l.accountCommand(nil, "aks", "get-credentials", "-g", l.Group, "-n", l.output["cluster"], "--file", l.file("kube"))
+}
+
+func (l *lab) loadProvisionOutputs(data []byte) error {
 	var outputs map[string]struct{ Value json.RawMessage }
-	if err = json.Unmarshal(data, &outputs); err != nil {
+	if err := json.Unmarshal(data, &outputs); err != nil {
 		return err
 	}
 	required := []string{"cluster", "registry", "controller_client_id", "byo_id", "byo_frontend", "managed_subnet", "gateway_waf_id", "vault_reader_client_id", "csi_reader_client_id"}
@@ -121,7 +128,7 @@ func (l *lab) provision() error {
 		}
 		l.output[name] = value
 	}
-	return l.accountCommand(nil, "aks", "get-credentials", "-g", l.Group, "-n", l.output["cluster"], "--file", l.file("kube"))
+	return nil
 }
 
 func (l *lab) allowVaultIP(ip string) error {
