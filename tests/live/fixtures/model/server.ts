@@ -25,7 +25,9 @@ http.createServer(async (req, res) => {
       if (raw.length > 1_000_000) return json(res, 413, {});
     }
     const input = JSON.parse(raw);
-    const marker = JSON.stringify(input.input).match(/gaia-recovery-[a-f0-9]{32}/)?.[0];
+    const serialized = JSON.stringify(input.input);
+    if (serialized === undefined) return json(res, 400, {});
+    const marker = /gaia-recovery-[a-f0-9]{32}/.exec(serialized)?.[0];
     if (marker) {
       console.log(marker);
       await delay(20000);

@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+const terraformNoInput = "-input=false"
+const terraformDirectoryFlag = "-chdir="
+const managedGatewayNamespace = "gaia-managed"
+const byoGatewayNamespace = "gaia-byo"
+
 func (l *lab) exists(name string) (bool, error) {
 	var exists bool
 	err := l.accountCommand(&exists, "group", "exists", "-n", name)
@@ -91,12 +96,12 @@ func (l *lab) provision() error {
 	if err := writeJSON(filepath.Join(l.stack(), "test.auto.tfvars.json"), vars); err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"init", "-backend=false", "-input=false", "-lockfile=readonly"}, {"plan", "-input=false", "-out=create.plan"}, {"apply", "-input=false", "create.plan"}} {
+	for _, args := range [][]string{{"init", "-backend=false", terraformNoInput, "-lockfile=readonly"}, {"plan", terraformNoInput, "-out=create.plan"}, {"apply", terraformNoInput, "create.plan"}} {
 		if err := l.tf(args...); err != nil {
 			return err
 		}
 	}
-	data, err := l.capture("terraform", "-chdir="+l.stack(), "output", "-json")
+	data, err := l.capture("terraform", terraformDirectoryFlag+l.stack(), "output", "-json")
 	if err != nil {
 		return err
 	}
@@ -159,10 +164,10 @@ func (l *lab) retireGateway() error {
 		kind  string
 		names []string
 	}{
-		{"webapplicationfirewallpolicy.alb.networking.azure.io", []string{"gaia-byo", "gaia-managed"}},
-		{"httproutes.gateway.networking.k8s.io", []string{"gaia-byo", "gaia-managed"}},
-		{"gateways.gateway.networking.k8s.io", []string{"gaia-byo", "gaia-managed"}},
-		{"applicationloadbalancer.alb.networking.azure.io", []string{"gaia-managed"}},
+		{"webapplicationfirewallpolicy.alb.networking.azure.io", []string{byoGatewayNamespace, managedGatewayNamespace}},
+		{"httproutes.gateway.networking.k8s.io", []string{byoGatewayNamespace, managedGatewayNamespace}},
+		{"gateways.gateway.networking.k8s.io", []string{byoGatewayNamespace, managedGatewayNamespace}},
+		{"applicationloadbalancer.alb.networking.azure.io", []string{managedGatewayNamespace}},
 	} {
 		if slices.Contains(kinds, r.kind) {
 			args := append([]string{"-n", "gaia", "delete", r.kind}, r.names...)
@@ -232,20 +237,20 @@ func (l *lab) cleanup() error {
 		return errors.New("invalid gateway retirement checkpoint")
 	}
 	if _, e := os.Stat(filepath.Join(l.stack(), "terraform.tfstate")); e == nil {
-		if err = l.tf("plan", "-destroy", "-input=false", "-out=destroy.plan"); err != nil {
+		if err = l.tf("plan", "-destroy", terraformNoInput, "-out=destroy.plan"); err != nil {
 			return err
 		}
-		plan, err := l.capture("terraform", "-chdir="+l.stack(), "show", "-json", "destroy.plan")
+		plan, err := l.capture("terraform", terraformDirectoryFlag+l.stack(), "show", "-json", "destroy.plan")
 		if err != nil {
 			return err
 		}
 		if err = l.checkDestroyPlan(plan); err != nil {
 			return err
 		}
-		if err = l.tf("apply", "-input=false", "destroy.plan"); err != nil {
+		if err = l.tf("apply", terraformNoInput, "destroy.plan"); err != nil {
 			return err
 		}
-		state, err := l.capture("terraform", "-chdir="+l.stack(), "state", "list")
+		state, err := l.capture("terraform", terraformDirectoryFlag+l.stack(), "state", "list")
 		if err != nil {
 			return err
 		}
