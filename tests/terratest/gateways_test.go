@@ -61,6 +61,20 @@ func current(conditions []metav1.Condition, kind string, generation int64) bool 
 	return condition != nil && condition.Status == metav1.ConditionTrue && condition.ObservedGeneration == generation
 }
 
+func routeAddress(g *gateway.Gateway, route *gateway.HTTPRoute, name string) string {
+	for _, parent := range route.Status.Parents {
+		if string(parent.ParentRef.Name) != name || !current(parent.Conditions, "Accepted", route.Generation) || !current(parent.Conditions, "ResolvedRefs", route.Generation) {
+			continue
+		}
+		for _, a := range g.Status.Addresses {
+			if a.Type != nil && *a.Type == gateway.HostnameAddressType && a.Value != "" {
+				return a.Value
+			}
+		}
+	}
+	return ""
+}
+
 func (l lab) frontend(t *testing.T, mode string) (string, string) {
 	t.Helper()
 	name := "gaia-" + mode
@@ -77,17 +91,10 @@ func (l lab) frontend(t *testing.T, mode string) (string, string) {
 		if err != nil {
 			return false, err
 		}
-		for _, parent := range route.Status.Parents {
-			if string(parent.ParentRef.Name) != name || !current(parent.Conditions, "Accepted", route.Generation) || !current(parent.Conditions, "ResolvedRefs", route.Generation) {
-				continue
-			}
-			for _, a := range g.Status.Addresses {
-				if a.Type != nil && *a.Type == gateway.HostnameAddressType && a.Value != "" {
-					host = string(*g.Spec.Listeners[0].Hostname)
-					address = a.Value
-					return true, nil
-				}
-			}
+		if value := routeAddress(g, route, name); value != "" {
+			host = string(*g.Spec.Listeners[0].Hostname)
+			address = value
+			return true, nil
 		}
 		return false, nil
 	})

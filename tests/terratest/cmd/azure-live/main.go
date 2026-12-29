@@ -112,6 +112,21 @@ func loadManifest(dir string) (manifest, error) {
 	return m, nil
 }
 
+func (o options) validateProvisioning(subscription string) error {
+	ip, err := netip.ParseAddr(o.ip)
+	if err != nil || !ip.Is4() {
+		return errors.New("supply --operator-ip as an IPv4 address")
+	}
+	acrImage := regexp.MustCompile("^[a-z0-9]+[.]azurecr[.]io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$")
+	if !subID.MatchString(subscription) || !acrImage.MatchString(o.image) || (o.gatewayImage != "" && !acrImage.MatchString(o.gatewayImage)) {
+		return errors.New("supply a subscription ID and an ACR image pinned by digest")
+	}
+	if o.gitops != "" && o.gitops != "byo" && o.gitops != "managed" {
+		return errors.New("--gitops must be byo or managed")
+	}
+	return nil
+}
+
 func launch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("azure-live", flag.ContinueOnError)
 	l := lab{Context: ctx}
@@ -155,16 +170,8 @@ func launch(ctx context.Context, args []string) error {
 		}
 		return l.finish()
 	}
-	ip, err := netip.ParseAddr(o.ip)
-	if err != nil || !ip.Is4() {
-		return errors.New("supply --operator-ip as an IPv4 address")
-	}
-	acrImage := regexp.MustCompile("^[a-z0-9]+[.]azurecr[.]io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$")
-	if !subID.MatchString(l.Subscription) || !acrImage.MatchString(o.image) || (o.gatewayImage != "" && !acrImage.MatchString(o.gatewayImage)) {
-		return errors.New("supply a subscription ID and an ACR image pinned by digest")
-	}
-	if o.gitops != "" && o.gitops != "byo" && o.gitops != "managed" {
-		return errors.New("--gitops must be byo or managed")
+	if err := o.validateProvisioning(l.Subscription); err != nil {
+		return err
 	}
 	l.goExe, err = resolveGo(root)
 	if err != nil {

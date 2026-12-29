@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const certManagerRelease = "cert-manager"
+
 func (l *lab) credentials(host string) error {
 	start := time.Now().Add(-time.Minute)
 	ca := &x509.Certificate{Subject: pkix.Name{CommonName: "GAIA test CA"}, NotBefore: start, NotAfter: start.Add(48 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
@@ -47,7 +49,7 @@ func (l *lab) credentials(host string) error {
 
 func (l *lab) backendTLS(image string) error {
 	if err := l.steps(
-		[]string{"helm", "upgrade", "--install", "cert-manager", "cert-manager", "--repo", "https://charts.jetstack.io", "--version", "v1.21.3", "--set", "crds.enabled=true", "--namespace", "cert-manager", "--create-namespace", "--wait", "--timeout", "8m"},
+		[]string{"helm", "upgrade", "--install", certManagerRelease, certManagerRelease, "--repo", "https://charts.jetstack.io", "--version", "v1.21.3", "--set", "crds.enabled=true", "--namespace", certManagerRelease, "--create-namespace", "--wait", "--timeout", "8m"},
 		[]string{"kubectl", "-n", "gaia", "create", "secret", "tls", "issuer-keypair", "--cert", l.file("ca.pem"), "--key", l.file("ca.key")},
 		[]string{"kubectl", "-n", "gaia", "create", "secret", "generic", "gaia-backend-ca-public", "--from-file=ca.crt=" + l.file("ca.pem")},
 	); err != nil {

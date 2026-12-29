@@ -33,6 +33,21 @@ def permits_unix(arg):
     return COMPARISONS[arg["op"]](AF_UNIX, arg["value"])
 
 
+def append_allowed_rule(rule, syscalls, unix_allowed):
+    if not set(rule) <= {"names", "action", "args", "errnoRet"}:
+        raise ValueError("expected resolved OCI syscall rules from the runtime")
+    ordinary = [name for name in rule["names"] if name not in SOCKETS | EXCLUDED]
+    if ordinary:
+        syscalls.append({**rule, "names": ordinary})
+    sockets = [name for name in rule["names"] if name in SOCKETS]
+    args = rule.get("args") or []
+    if sockets and all(permits_unix(arg) for arg in args if arg["index"] == 0):
+        restricted = [arg for arg in args if arg["index"] != 0]
+        restricted.append({"index": 0, "value": AF_UNIX, "op": "SCMP_CMP_EQ"})
+        syscalls.append({**rule, "names": sockets, "args": restricted})
+        unix_allowed.update(sockets)
+
+
 def workload_profile(baseline, architecture="amd64"):
     if baseline.get("defaultAction") not in DENY_ACTIONS:
         raise ValueError("expected a deny-by-default RuntimeDefault")
@@ -52,18 +67,7 @@ def workload_profile(baseline, architecture="amd64"):
                 raise ValueError(f"unexpected rule action {rule['action']}")
             result["syscalls"].append(rule)
             continue
-        if not set(rule) <= {"names", "action", "args", "errnoRet"}:
-            raise ValueError("expected resolved OCI syscall rules from the runtime")
-        ordinary = [name for name in rule["names"] if name not in SOCKETS | EXCLUDED]
-        if ordinary:
-            result["syscalls"].append({**rule, "names": ordinary})
-        sockets = [name for name in rule["names"] if name in SOCKETS]
-        args = rule.get("args") or []
-        if sockets and all(permits_unix(arg) for arg in args if arg["index"] == 0):
-            restricted = [arg for arg in args if arg["index"] != 0]
-            restricted.append({"index": 0, "value": AF_UNIX, "op": "SCMP_CMP_EQ"})
-            result["syscalls"].append({**rule, "names": sockets, "args": restricted})
-            unix_allowed.update(sockets)
+        append_allowed_rule(rule, result["syscalls"], unix_allowed)
     if unix_allowed != SOCKETS:
         raise ValueError("the supplied baseline does not permit the required AF_UNIX socket calls")
     return result

@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+const trafficManagerCommand = "traffic-manager"
+const chartRepositoryPath = "/charts"
+
 func (l *lab) bootstrap() error {
 	base := l.file("gitops", "bootstrap")
 	if err := os.WriteFile(filepath.Join(base, "argocd-azure", "settings.env"), []byte("clientId="+l.output["argocd_registry_reader_client_id"]+"\nchartRepository="+l.output["registry"]+"/charts\n"), 0600); err != nil {
@@ -49,11 +52,11 @@ func (l *lab) bootstrap() error {
 
 func (l *lab) publicGateway(mode string) (string, error) {
 	alias := "gaia-" + l.Run + "-" + mode
-	if err := l.accountCommand(nil, "network", "traffic-manager", "profile", "create", "-g", l.VaultGroup, "-n", alias, "--routing-method", "Priority", "--unique-dns-name", alias, "--ttl", "30", "--protocol", "TCP", "--port", "80"); err != nil {
+	if err := l.accountCommand(nil, "network", trafficManagerCommand, "profile", "create", "-g", l.VaultGroup, "-n", alias, "--routing-method", "Priority", "--unique-dns-name", alias, "--ttl", "30", "--protocol", "TCP", "--port", "80"); err != nil {
 		return "", err
 	}
 	var host string
-	if err := l.accountCommand(&host, "network", "traffic-manager", "profile", "show", "-g", l.VaultGroup, "-n", alias, "--query", "dnsConfig.fqdn"); err != nil {
+	if err := l.accountCommand(&host, "network", trafficManagerCommand, "profile", "show", "-g", l.VaultGroup, "-n", alias, "--query", "dnsConfig.fqdn"); err != nil {
 		return "", err
 	}
 	if err := l.settings(mode, host); err != nil {
@@ -87,7 +90,7 @@ func (l *lab) publicGateway(mode string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return host, l.accountCommand(nil, "network", "traffic-manager", "endpoint", "create", "-g", l.VaultGroup, "--profile-name", alias, "-n", "gateway", "--type", "externalEndpoints", "--target", target, "--always-serve", "Enabled")
+	return host, l.accountCommand(nil, "network", trafficManagerCommand, "endpoint", "create", "-g", l.VaultGroup, "--profile-name", alias, "-n", "gateway", "--type", "externalEndpoints", "--target", target, "--always-serve", "Enabled")
 }
 
 func (l *lab) publishChart(consumer string) error {
@@ -117,12 +120,12 @@ func (l *lab) publishChart(consumer string) error {
 	}
 	return l.steps(
 		[]string{"helm", "package", chart, "--destination", l.work},
-		[]string{"helm", "push", l.file("gaia-example-0.1.0.tgz"), "oci://" + registry + "/charts"},
+		[]string{"helm", "push", l.file("gaia-example-0.1.0.tgz"), "oci://" + registry + chartRepositoryPath},
 	)
 }
 
 func (l *lab) deployChart() error {
-	repo := l.output["registry"] + "/charts"
+	repo := l.output["registry"] + chartRepositoryPath
 	raw, err := l.capture("kubectl", "create", "--dry-run=client", "-f", l.file("gitops", "examples", "private-helm", "project.yaml"), "-o", "json")
 	if err != nil {
 		return err
@@ -190,7 +193,7 @@ func (l *lab) gitOps(image string) error {
 		"GAIA_FEDERATION_LIVE": "1",
 		"GAIA_KUBE_CONTEXT":    cluster,
 		"GAIA_TEST_NAMESPACE":  "argocd",
-		"GAIA_HELM_REPO":       l.output["registry"] + "/charts",
+		"GAIA_HELM_REPO":       l.output["registry"] + chartRepositoryPath,
 	}); err != nil {
 		return err
 	}

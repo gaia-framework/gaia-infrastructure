@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	autoscaling "k8s.io/api/autoscaling/v2"
 	core "k8s.io/api/core/v1"
 	policy "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -88,18 +89,9 @@ func TestAPIAvailability(t *testing.T) {
 		if e != nil {
 			return false, e
 		}
-		selector := labels.SelectorFromSet(p.Spec.Selector.MatchLabels)
-		for _, pod := range list {
-			if !selector.Matches(labels.Set(pod.Labels)) {
-				return false, nil
-			}
-		}
-		for _, metric := range h.Status.CurrentMetrics {
-			r := metric.Resource
-			if r != nil && r.Name == core.ResourceCPU && r.Current.AverageUtilization != nil && len(list) >= int(minimum) && p.Status.DisruptionsAllowed > 0 && p.Status.CurrentHealthy >= minimum {
-				pods = list
-				return true, nil
-			}
+		if apiCanDisrupt(h, p, list, minimum) {
+			pods = list
+			return true, nil
 		}
 		return false, nil
 	}
@@ -119,16 +111,36 @@ func TestAPIAvailability(t *testing.T) {
 		if !ok || err != nil {
 			return false, err
 		}
-		fresh := false
-		for _, p := range pods {
-			if p.UID == victim.UID {
-				return false, nil
-			}
-			if !original[p.UID] {
-				fresh = true
-			}
-		}
-		return fresh, nil
+		return hasReplacementPod(pods, victim.UID, original), nil
 	})
 	require.NoError(t, err, "ready replacement pod and restored disruption budget")
+}
+
+func apiCanDisrupt(h *autoscaling.HorizontalPodAutoscaler, p *policy.PodDisruptionBudget, list []core.Pod, minimum int32) bool {
+	selector := labels.SelectorFromSet(p.Spec.Selector.MatchLabels)
+	for _, pod := range list {
+		if !selector.Matches(labels.Set(pod.Labels)) {
+			return false
+		}
+	}
+	for _, metric := range h.Status.CurrentMetrics {
+		r := metric.Resource
+		if r != nil && r.Name == core.ResourceCPU && r.Current.AverageUtilization != nil && len(list) >= int(minimum) && p.Status.DisruptionsAllowed > 0 && p.Status.CurrentHealthy >= minimum {
+			return true
+		}
+	}
+	return false
+}
+
+func hasReplacementPod(pods []core.Pod, victim types.UID, original map[types.UID]bool) bool {
+	fresh := false
+	for _, p := range pods {
+		if p.UID == victim {
+			return false
+		}
+		if !original[p.UID] {
+			fresh = true
+		}
+	}
+	return fresh
 }

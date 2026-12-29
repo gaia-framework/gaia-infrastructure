@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+const queryFlag = "--query"
+const externalSecretsRelease = "external-secrets"
+
 func (l *lab) prepareVault() error {
 	var acct struct {
 		User struct{ Name, Type string }
@@ -24,7 +27,7 @@ func (l *lab) prepareVault() error {
 	}
 	id := l.opts.operator
 	if id == "" {
-		if err := l.az(&id, append(ad, "--query", "id")...); err != nil {
+		if err := l.az(&id, append(ad, queryFlag, "id")...); err != nil {
 			return fmt.Errorf("operator lookup (or supply --operator-object-id): %w", err)
 		}
 	}
@@ -45,16 +48,16 @@ func (l *lab) prepareVault() error {
 
 func (l *lab) configureSecretDelivery() error {
 	var tenant string
-	if err := l.accountCommand(&tenant, "account", "show", "--query", "tenantId"); err != nil {
+	if err := l.accountCommand(&tenant, "account", "show", queryFlag, "tenantId"); err != nil {
 		return err
 	}
 	var ips []string
-	if err := l.accountCommand(&ips, "aks", "show", "-g", l.Group, "-n", l.output["cluster"], "--query", "networkProfile.loadBalancerProfile.effectiveOutboundIPs[].id"); err != nil {
+	if err := l.accountCommand(&ips, "aks", "show", "-g", l.Group, "-n", l.output["cluster"], queryFlag, "networkProfile.loadBalancerProfile.effectiveOutboundIPs[].id"); err != nil {
 		return err
 	}
 	for _, ref := range ips {
 		var ip string
-		if err := l.accountCommand(&ip, "network", "public-ip", "show", "--ids", ref, "--query", "ipAddress"); err != nil {
+		if err := l.accountCommand(&ip, "network", "public-ip", "show", "--ids", ref, queryFlag, "ipAddress"); err != nil {
 			return err
 		}
 		addr, e := netip.ParseAddr(ip)
@@ -66,7 +69,7 @@ func (l *lab) configureSecretDelivery() error {
 		}
 	}
 	if l.opts.gitops == "" {
-		if err := l.run("helm", "upgrade", "--install", "external-secrets", "external-secrets", "--repo", "https://charts.external-secrets.io", "--version", "2.15.0", "--namespace", "external-secrets", "--create-namespace", "--wait", "--timeout", "8m"); err != nil {
+		if err := l.run("helm", "upgrade", "--install", externalSecretsRelease, externalSecretsRelease, "--repo", "https://charts.external-secrets.io", "--version", "2.15.0", "--namespace", externalSecretsRelease, "--create-namespace", "--wait", "--timeout", "8m"); err != nil {
 			return err
 		}
 	}

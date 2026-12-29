@@ -11,6 +11,7 @@ import (
 
 	"github.com/gruntwork-io/terratest/modules/k8s"
 	"github.com/stretchr/testify/require"
+	core "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -90,17 +91,7 @@ func TestPrivateChartFederation(t *testing.T) {
 	require.Equal(t, "true", string(secret.Data["useAzureWorkloadIdentity"]))
 	pods, err := client.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=argocd-repo-server"})
 	require.NoError(t, err)
-	injected := false
-	for _, p := range pods.Items {
-		for _, c := range p.Spec.Containers {
-			for _, v := range c.Env {
-				if v.Name == "AZURE_FEDERATED_TOKEN_FILE" && v.Value != "" {
-					injected = true
-				}
-			}
-		}
-	}
-	require.True(t, injected, "repo server needs the federated token")
+	require.True(t, hasFederatedTokenFile(pods.Items), "repo server needs the federated token")
 	config, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(&clientcmd.ClientConfigLoadingRules{ExplicitPath: opts.ConfigPath}, &clientcmd.ConfigOverrides{CurrentContext: opts.ContextName}).ClientConfig()
 	require.NoError(t, err)
 	dyn, err := dynamic.NewForConfig(config)
@@ -122,4 +113,17 @@ func TestPrivateChartFederation(t *testing.T) {
 		health, _, e := unstructured.NestedString(app.Object, "status", "health", "status")
 		return repo == registry && sync == "Synced" && health == "Healthy", e
 	}), "the consumer chart must reconcile from the private repository")
+}
+
+func hasFederatedTokenFile(pods []core.Pod) bool {
+	for _, p := range pods {
+		for _, c := range p.Spec.Containers {
+			for _, v := range c.Env {
+				if v.Name == "AZURE_FEDERATED_TOKEN_FILE" && v.Value != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
