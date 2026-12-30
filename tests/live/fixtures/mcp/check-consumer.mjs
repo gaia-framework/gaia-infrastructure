@@ -11,16 +11,18 @@ const [framework, example] = process.argv.slice(2);
 if (!framework || !example) throw new Error("Supply the TypeScript root and example-app checkout");
 const builder = fileURLToPath(new URL("./build-consumer.mjs", import.meta.url));
 
-function stage(t, checkout) {
+function stage(t) {
   const root = mkdtempSync(join(tmpdir(), "mcp-consumer-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const destination = join(root, "consumer");
-  const build = () => execFileSync(process.execPath, [builder, framework, checkout, destination], { stdio: "pipe" });
-  return { build, destination };
+  const build = (env = process.env) => execFileSync(process.execPath, [builder, framework, example, destination], {
+    stdio: "pipe", env,
+  });
+  return { build, destination, root };
 }
 
 test("the qualified example-app supplies a working approval and MCP provider", async t => {
-  const { build, destination } = stage(t, example);
+  const { build, destination } = stage(t);
   build();
   const { ExampleLLMProvider, EXAMPLE_PROVIDER_MODEL } = await import(
     pathToFileURL(join(destination, "build/provider.js")).href
@@ -54,10 +56,13 @@ test("the qualified example-app supplies a working approval and MCP provider", a
 });
 
 test("missing pins fail before creating a partial staging directory", t => {
-  const empty = mkdtempSync(join(tmpdir(), "mcp-empty-"));
-  t.after(() => rmSync(empty, { recursive: true, force: true }));
-  execFileSync("git", ["init", "--quiet", empty]);
-  const { build, destination } = stage(t, empty);
-  assert.throws(build, /Missing example-app source .*ExampleLLMProvider\.ts/);
+  const { build, destination, root } = stage(t);
+  // Give only this child an empty Git object store. Leave the checkout intact.
+  assert.throws(() => build({
+    ...process.env,
+    GIT_OBJECT_DIRECTORY: root,
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: "",
+    GIT_NO_LAZY_FETCH: "1",
+  }), /Missing example-app source .*ExampleLLMProvider\.ts/);
   assert.equal(existsSync(destination), false);
 });
