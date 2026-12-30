@@ -113,3 +113,17 @@ jobs:
 
       - name: Verify workspace pod admission against Kubernetes
         run: python3 tests/live/workspace-admission.py
+
+      - name: Check out only the qualified example-app revision for the MCP fixture
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gaia-framework/gaia-example-app
+          ref: 96d6ac7eca33424054110075d01f0cb5c73a792f
+          fetch-depth: 1
+          persist-credentials: false
+          path: mcp-example-app
+
+      - name: Stage the MCP consumer and check its tool routes
+        run: |
+          npm install --prefix "$RUNNER_TEMP/mcp-compiler" --ignore-scripts --no-save --no-package-lock --no-audit --no-fund typescript@5.9.3
+          node tests/live/fixtures/mcp/check-consumer.mjs "$RUNNER_TEMP/mcp-compiler" mcp-example-app
