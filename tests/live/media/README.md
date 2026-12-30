@@ -36,6 +36,12 @@ For a pre-existing HTTP profile, forward `15780:7880` and set `MEDIA_TEST_API_UR
 
 7. For application acceptance, enroll a virtual or physical device with a dedicated GAIA account and obtain a viewer grant. Start recording, request a snapshot, verify that same recording is still active, then stop it and play its signed Media Library download. This exercises device authorization and GAIA's import into canonical storage.
 
+### Check the result
+
+Wait for the process to exit. The playback message comes before cleanup. Exit code `0` means the requested checks completed. A failed recording or cleanup returns a nonzero exit code. Node can return `13` if an awaited operation is still pending when the event loop empties. This does not impose a timeout on running services.
+
+After an interrupted or incomplete run, check the disposable LiveKit installation for a remaining recording, ingress or room. Check the staging bucket or container for the run’s MP4 and optional JPEG before repeating the test.
+
 ### Acceptance coverage
 
 On December 21, 2026, both TLS overlays ran on disposable single-node Kubernetes with one six-CPU Egress worker. The external browser check used the stock GAIA v1.15.0 configuration and verified live video and audio, a JPEG while recording remained active, MP4 playback with audio and temporary object deletion. The separate application check used the released backend image and PostgreSQL with a WebSocket-enrolled virtual Pi. Two viewer grants, signed webhook processing and signed Media Library playback passed for both stores. The browser used synthetic 720p video and a tone. No physical camera or TURN relay was involved.

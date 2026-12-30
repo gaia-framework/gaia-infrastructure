@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,11 +9,11 @@ import (
 	"time"
 )
 
-func (l *lab) verifyMcpTransport() error {
+func (l *lab) verifyMcpTransport(ctx context.Context) error {
 	if l.gatewayImage == "" {
 		return nil
 	}
-	return l.test("TestMcpGatewayTransport", "6m", map[string]string{"GAIA_MCP_TRANSPORT": "1", "GAIA_KUBE_CONTEXT": l.output["cluster"], "GAIA_TEST_NAMESPACE": "gaia"})
+	return l.test(ctx, "TestMcpGatewayTransport", "6m", map[string]string{"GAIA_MCP_TRANSPORT": "1", "GAIA_KUBE_CONTEXT": l.output["cluster"], "GAIA_TEST_NAMESPACE": "gaia"})
 }
 
 // Stage the acceptance fixtures in the same directory layout as the operator repo.
@@ -69,22 +70,22 @@ images:
 	return dir, os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte(content), 0600)
 }
 
-func (l *lab) deliverMcpIdentities() error {
-	if err := l.configureSecretDelivery(); err != nil {
+func (l *lab) deliverMcpIdentities(ctx context.Context) error {
+	if err := l.configureSecretDelivery(ctx); err != nil {
 		return err
 	}
 	for _, name := range []string{"mcp-gateway-tls", "mcp-backend-tls"} {
 		file := l.file(name + ".json")
 		defer os.Remove(file)
-		if err := l.until("deliver "+name+" to the test vault", 15*time.Minute, func() (bool, error) {
-			err := l.accountCommand(nil, "keyvault", "secret", "set", "--vault-name", l.Vault, "--name", name, "--file", file)
-			return err == nil, l.Err()
+		if err := l.until(ctx, "deliver "+name+" to the test vault", 15*time.Minute, func() (bool, error) {
+			err := l.accountCommand(ctx, nil, "keyvault", "secret", "set", "--vault-name", l.Vault, "--name", name, "--file", file)
+			return err == nil, ctx.Err()
 		}); err != nil {
 			return err
 		}
 	}
-	if err := l.k("-n", "gaia", "apply", "-k", l.file("gitops", "examples", "mcp-gateway", "external-secrets")); err != nil {
+	if err := l.k(ctx, "-n", "gaia", "apply", "-k", l.file("gitops", "examples", "mcp-gateway", "external-secrets")); err != nil {
 		return err
 	}
-	return l.k("-n", "gaia", "wait", "--for=condition=Ready", "externalsecret/mcp-backend-tls", "externalsecret/mcp-gateway-tls", "--timeout=5m")
+	return l.k(ctx, "-n", "gaia", "wait", "--for=condition=Ready", "externalsecret/mcp-backend-tls", "externalsecret/mcp-gateway-tls", "--timeout=5m")
 }

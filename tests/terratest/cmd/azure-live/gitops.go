@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,7 +14,7 @@ import (
 const trafficManagerCommand = "traffic-manager"
 const chartRepositoryPath = "/charts"
 
-func (l *lab) bootstrap() error {
+func (l *lab) bootstrap(ctx context.Context) error {
 	base := l.file("gitops", "bootstrap")
 	if err := os.WriteFile(filepath.Join(base, "argocd-azure", "settings.env"), []byte("clientId="+l.output["argocd_registry_reader_client_id"]+"\nchartRepository="+l.output["registry"]+"/charts\n"), 0600); err != nil {
 		return err
@@ -22,7 +23,7 @@ func (l *lab) bootstrap() error {
 	if err := os.WriteFile(filepath.Join(controllers, "settings.env"), []byte("controllerClientId="+l.output["controller_client_id"]+"\n"), 0600); err != nil {
 		return err
 	}
-	if err := l.steps(
+	if err := l.steps(ctx,
 		[]string{"kubectl", "create", "namespace", "argocd"},
 		[]string{"kubectl", "apply", "--server-side", "-k", filepath.Join(base, "argocd-azure")},
 		[]string{"kubectl", "-n", "argocd", "rollout", "status", "deployment/argocd-repo-server", "--timeout=5m"},
@@ -31,15 +32,15 @@ func (l *lab) bootstrap() error {
 		return err
 	}
 	syncApp := func(name string) error {
-		return l.until("Argo reconciliation of "+name, 15*time.Minute, func() (bool, error) {
-			raw, err := l.capture("kubectl", "-n", "argocd", "get", "application", name, "-o", "jsonpath={.status.sync.status}/{.status.health.status}")
+		return l.until(ctx, "Argo reconciliation of "+name, 15*time.Minute, func() (bool, error) {
+			raw, err := l.capture(ctx, "kubectl", "-n", "argocd", "get", "application", name, "-o", "jsonpath={.status.sync.status}/{.status.health.status}")
 			return string(raw) == "Synced/Healthy", err
 		})
 	}
 	if err := syncApp("gateway-api"); err != nil {
 		return err
 	}
-	if err := l.k("apply", "-k", controllers); err != nil {
+	if err := l.k(ctx, "apply", "-k", controllers); err != nil {
 		return err
 	}
 	for _, app := range []string{"alb-controller", "cert-manager", "external-secrets"} {
@@ -50,24 +51,24 @@ func (l *lab) bootstrap() error {
 	return nil
 }
 
-func (l *lab) publicGateway(mode string) (string, error) {
+func (l *lab) publicGateway(ctx context.Context, mode string) (string, error) {
 	alias := "gaia-" + l.Run + "-" + mode
-	if err := l.accountCommand(nil, "network", trafficManagerCommand, "profile", "create", "-g", l.VaultGroup, "-n", alias, "--routing-method", "Priority", "--unique-dns-name", alias, "--ttl", "30", "--protocol", "TCP", "--port", "80"); err != nil {
+	if err := l.accountCommand(ctx, nil, "network", trafficManagerCommand, "profile", "create", "-g", l.VaultGroup, "-n", alias, "--routing-method", "Priority", "--unique-dns-name", alias, "--ttl", "30", "--protocol", "TCP", "--port", "80"); err != nil {
 		return "", err
 	}
 	var host string
-	if err := l.accountCommand(&host, "network", trafficManagerCommand, "profile", "show", "-g", l.VaultGroup, "-n", alias, "--query", "dnsConfig.fqdn"); err != nil {
+	if err := l.accountCommand(ctx, &host, "network", trafficManagerCommand, "profile", "show", "-g", l.VaultGroup, "-n", alias, "--query", "dnsConfig.fqdn"); err != nil {
 		return "", err
 	}
 	if err := l.settings(mode, host); err != nil {
 		return "", err
 	}
-	if err := l.k("apply", "-k", l.file("gitops", "examples", mode+"-public")); err != nil {
+	if err := l.k(ctx, "apply", "-k", l.file("gitops", "examples", mode+"-public")); err != nil {
 		return "", err
 	}
 	var target string
-	err := l.until(mode+" gateway DNS name", 15*time.Minute, func() (bool, error) {
-		data, err := l.capture("kubectl", "-n", "gaia", "get", "gateway", "gaia-"+mode, "-o", "json")
+	err := l.until(ctx, mode+" gateway DNS name", 15*time.Minute, func() (bool, error) {
+		data, err := l.capture(ctx, "kubectl", "-n", "gaia", "get", "gateway", "gaia-"+mode, "-o", "json")
 		if err != nil {
 			return false, err
 		}
@@ -90,10 +91,10 @@ func (l *lab) publicGateway(mode string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return host, l.accountCommand(nil, "network", trafficManagerCommand, "endpoint", "create", "-g", l.VaultGroup, "--profile-name", alias, "-n", "gateway", "--type", "externalEndpoints", "--target", target, "--always-serve", "Enabled")
+	return host, l.accountCommand(ctx, nil, "network", trafficManagerCommand, "endpoint", "create", "-g", l.VaultGroup, "--profile-name", alias, "-n", "gateway", "--type", "externalEndpoints", "--target", target, "--always-serve", "Enabled")
 }
 
-func (l *lab) publishChart(consumer string) error {
+func (l *lab) publishChart(ctx context.Context, consumer string) error {
 	registry := l.output["registry"]
 	chart := l.file("chart")
 	if err := os.MkdirAll(filepath.Join(chart, "templates"), 0700); err != nil {
@@ -102,7 +103,7 @@ func (l *lab) publishChart(consumer string) error {
 	if err := os.WriteFile(filepath.Join(chart, "Chart.yaml"), []byte("apiVersion: v2\nname: gaia-example\nversion: 0.1.0\n"), 0600); err != nil {
 		return err
 	}
-	yaml, err := l.capture("kubectl", "kustomize", consumer)
+	yaml, err := l.capture(ctx, "kubectl", "kustomize", consumer)
 	if err != nil {
 		return err
 	}
@@ -111,22 +112,22 @@ func (l *lab) publishChart(consumer string) error {
 	}
 	var token string
 	name, _, _ := strings.Cut(registry, ".")
-	if err = l.accountCommand(&token, "acr", "login", "-n", name, "--expose-token", "--query", "accessToken"); err != nil {
+	if err = l.accountCommand(ctx, &token, "acr", "login", "-n", name, "--expose-token", "--query", "accessToken"); err != nil {
 		return err
 	}
 	defer os.Remove(l.file("registry.json"))
-	if err = l.command(strings.NewReader(token), os.Stdout, "helm", "registry", "login", registry, "--username", "00000000-0000-0000-0000-000000000000", "--password-stdin"); err != nil {
+	if err = l.command(ctx, strings.NewReader(token), os.Stdout, "helm", "registry", "login", registry, "--username", "00000000-0000-0000-0000-000000000000", "--password-stdin"); err != nil {
 		return err
 	}
-	return l.steps(
+	return l.steps(ctx,
 		[]string{"helm", "package", chart, "--destination", l.work},
 		[]string{"helm", "push", l.file("gaia-example-0.1.0.tgz"), "oci://" + registry + chartRepositoryPath},
 	)
 }
 
-func (l *lab) deployChart() error {
+func (l *lab) deployChart(ctx context.Context) error {
 	repo := l.output["registry"] + chartRepositoryPath
-	raw, err := l.capture("kubectl", "create", "--dry-run=client", "-f", l.file("gitops", "examples", "private-helm", "project.yaml"), "-o", "json")
+	raw, err := l.capture(ctx, "kubectl", "create", "--dry-run=client", "-f", l.file("gitops", "examples", "private-helm", "project.yaml"), "-o", "json")
 	if err != nil {
 		return err
 	}
@@ -156,7 +157,7 @@ func (l *lab) deployChart() error {
 	if err != nil {
 		return err
 	}
-	if err = l.object("apply", project); err != nil {
+	if err = l.object(ctx, "apply", project); err != nil {
 		return err
 	}
 	// Keep the Argo workload as a plain Kubernetes manifest; only its registry varies.
@@ -165,31 +166,31 @@ func (l *lab) deployChart() error {
 		return err
 	}
 	data := bytes.ReplaceAll(manifest, []byte("registry.example.com/charts"), []byte(repo))
-	return l.command(bytes.NewReader(data), os.Stdout, "kubectl", "apply", "-f", "-")
+	return l.command(ctx, bytes.NewReader(data), os.Stdout, "kubectl", "apply", "-f", "-")
 }
 
-func (l *lab) gitOps(image string) error {
-	if err := l.bootstrap(); err != nil {
+func (l *lab) gitOps(ctx context.Context, image string) error {
+	if err := l.bootstrap(ctx); err != nil {
 		return err
 	}
 	mode := l.opts.gitops
-	host, err := l.publicGateway(mode)
+	host, err := l.publicGateway(ctx, mode)
 	if err != nil {
 		return err
 	}
 	origin := "https://" + host
-	dir, err := l.consumer(origin, image)
+	dir, err := l.consumer(ctx, origin, image)
 	if err != nil {
 		return err
 	}
-	if err = l.publishChart(dir); err != nil {
+	if err = l.publishChart(ctx, dir); err != nil {
 		return err
 	}
-	if err = l.deployChart(); err != nil {
+	if err = l.deployChart(ctx); err != nil {
 		return err
 	}
 	cluster := l.output["cluster"]
-	if err = l.test("TestPrivateChartFederation", "20m", map[string]string{
+	if err = l.test(ctx, "TestPrivateChartFederation", "20m", map[string]string{
 		"GAIA_FEDERATION_LIVE": "1",
 		"GAIA_KUBE_CONTEXT":    cluster,
 		"GAIA_TEST_NAMESPACE":  "argocd",
@@ -197,7 +198,7 @@ func (l *lab) gitOps(image string) error {
 	}); err != nil {
 		return err
 	}
-	if err = l.test("TestPublicCertificate", "90m", map[string]string{
+	if err = l.test(ctx, "TestPublicCertificate", "90m", map[string]string{
 		"GAIA_PUBLIC_CERT_LIVE": "1",
 		"GAIA_KUBE_CONTEXT":     cluster,
 		"GAIA_TEST_NAMESPACE":   "gaia",
@@ -207,11 +208,11 @@ func (l *lab) gitOps(image string) error {
 	}); err != nil {
 		return err
 	}
-	if err = l.verifyMcpTransport(); err != nil {
+	if err = l.verifyMcpTransport(ctx); err != nil {
 		return err
 	}
 	fmt.Println("Checking the public GAIA application on", mode)
-	return l.test("TestApplicationApproval", "10m", map[string]string{
+	return l.test(ctx, "TestApplicationApproval", "10m", map[string]string{
 		"GAIA_APPROVAL_LIVE": "1",
 		"GAIA_APP_API":       origin,
 		"GAIA_WEB_ORIGIN":    origin,

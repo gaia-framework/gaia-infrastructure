@@ -64,9 +64,9 @@ func TestNotSelected(t *testing.T) { t.Fatal("filter was ignored") }
 	t.Setenv("GOWORK", "off")
 	t.Setenv("CGO_ENABLED", "0")
 	t.Setenv("PATH", t.TempDir())
-	l := lab{Context: t.Context(), root: root, work: t.TempDir(), goExe: tool,
+	l := lab{root: root, work: t.TempDir(), goExe: tool,
 		owner: map[string]string{"INITIAL_OWNER_EMAIL": "test@example.invalid", "INITIAL_OWNER_PASSWORD": "fixture"}}
-	if err := l.test("TestProbe", "1m", map[string]string{"PROBE": "yes"}); err != nil {
+	if err := l.test(t.Context(), "TestProbe", "1m", map[string]string{"PROBE": "yes"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(module, "done")); err != nil {

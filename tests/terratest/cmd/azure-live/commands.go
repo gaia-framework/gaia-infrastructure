@@ -17,7 +17,6 @@ import (
 )
 
 type lab struct {
-	context.Context
 	root, work string
 	goExe      string
 	manifest
@@ -33,8 +32,8 @@ func (l *lab) file(parts ...string) string {
 
 func (l *lab) stack() string { return l.file("terraform", "azure", "stacks", "aks") }
 
-func (l *lab) command(input io.Reader, out io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(l.Context, name, args...)
+func (l *lab) command(ctx context.Context, input io.Reader, out io.Writer, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin = input
 	cmd.Stdout = out
 	cmd.Stderr = os.Stderr
@@ -72,24 +71,26 @@ func first(args []string) string {
 	return ""
 }
 
-func (l *lab) run(name string, args ...string) error { return l.command(nil, os.Stdout, name, args...) }
+func (l *lab) run(ctx context.Context, name string, args ...string) error {
+	return l.command(ctx, nil, os.Stdout, name, args...)
+}
 
-func (l *lab) capture(name string, args ...string) ([]byte, error) {
+func (l *lab) capture(ctx context.Context, name string, args ...string) ([]byte, error) {
 	var b bytes.Buffer
-	err := l.command(nil, &b, name, args...)
+	err := l.command(ctx, nil, &b, name, args...)
 	return b.Bytes(), err
 }
 
-func (l *lab) steps(commands ...[]string) error {
+func (l *lab) steps(ctx context.Context, commands ...[]string) error {
 	for _, c := range commands {
-		if err := l.run(c[0], c[1:]...); err != nil {
+		if err := l.run(ctx, c[0], c[1:]...); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (l *lab) az(result any, args ...string) error {
+func (l *lab) az(ctx context.Context, result any, args ...string) error {
 	// Windows MSI installs a batch wrapper. Use its own CLI entry point so arguments
 	// are passed literally, including query expressions and paths containing spaces.
 	operation := first(args)
@@ -106,9 +107,9 @@ func (l *lab) az(result any, args ...string) error {
 	}
 	args = append(args, "--only-show-errors")
 	if result == nil {
-		return l.command(nil, io.Discard, cli, append(args, "-o", "none")...)
+		return l.command(ctx, nil, io.Discard, cli, append(args, "-o", "none")...)
 	}
-	raw, err := l.capture(cli, append(args, "-o", "json")...)
+	raw, err := l.capture(ctx, cli, append(args, "-o", "json")...)
 	if err != nil {
 		return err
 	}
@@ -118,22 +119,22 @@ func (l *lab) az(result any, args ...string) error {
 	return nil
 }
 
-func (l *lab) accountCommand(result any, args ...string) error {
-	return l.az(result, append(args, "--subscription", l.Subscription)...)
+func (l *lab) accountCommand(ctx context.Context, result any, args ...string) error {
+	return l.az(ctx, result, append(args, "--subscription", l.Subscription)...)
 }
 
-func (l *lab) tf(args ...string) error {
-	return l.run("terraform", append([]string{"-chdir=" + l.stack()}, args...)...)
+func (l *lab) tf(ctx context.Context, args ...string) error {
+	return l.run(ctx, "terraform", append([]string{"-chdir=" + l.stack()}, args...)...)
 }
 
-func (l *lab) k(args ...string) error { return l.run("kubectl", args...) }
+func (l *lab) k(ctx context.Context, args ...string) error { return l.run(ctx, "kubectl", args...) }
 
-func (l *lab) object(verb string, value any) error {
+func (l *lab) object(ctx context.Context, verb string, value any) error {
 	b, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	return l.command(bytes.NewReader(b), os.Stdout, "kubectl", verb, "-f", "-")
+	return l.command(ctx, bytes.NewReader(b), os.Stdout, "kubectl", verb, "-f", "-")
 }
 
 // Resolve once, before provisioning. An absolute path keeps later credentialed
@@ -187,8 +188,8 @@ func validateGoPath(exe string) error {
 	}
 }
 
-func (l *lab) test(names, timeout string, vars map[string]string) error {
-	cmd := exec.CommandContext(l.Context, l.goExe, "test", "-count=1", "-v", "-timeout="+timeout, "-run", "^("+names+")$", ".")
+func (l *lab) test(ctx context.Context, names, timeout string, vars map[string]string) error {
+	cmd := exec.CommandContext(ctx, l.goExe, "test", "-count=1", "-v", "-timeout="+timeout, "-run", "^("+names+")$", ".")
 	cmd.Dir = filepath.Join(l.root, "tests", "terratest")
 	cmd.Env = append(os.Environ(), "KUBECONFIG="+l.file("kube"))
 	for _, key := range []string{"INITIAL_OWNER_EMAIL", "INITIAL_OWNER_PASSWORD"} {
@@ -208,7 +209,7 @@ func (l *lab) test(names, timeout string, vars map[string]string) error {
 	return nil
 }
 
-func (l *lab) until(label string, timeout time.Duration, check func() (bool, error)) error {
+func (l *lab) until(ctx context.Context, label string, timeout time.Duration, check func() (bool, error)) error {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
@@ -220,8 +221,8 @@ func (l *lab) until(label string, timeout time.Duration, check func() (bool, err
 			return nil
 		}
 		select {
-		case <-l.Done():
-			return l.Err()
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-deadline.C:
 			return fmt.Errorf("timed out waiting for %s", label)
 		case <-time.After(5 * time.Second):

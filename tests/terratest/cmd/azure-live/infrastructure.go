@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,19 +18,19 @@ const terraformDirectoryFlag = "-chdir="
 const managedGatewayNamespace = "gaia-managed"
 const byoGatewayNamespace = "gaia-byo"
 
-func (l *lab) exists(name string) (bool, error) {
+func (l *lab) exists(ctx context.Context, name string) (bool, error) {
 	var exists bool
-	err := l.accountCommand(&exists, "group", "exists", "-n", name)
+	err := l.accountCommand(ctx, &exists, "group", "exists", "-n", name)
 	return exists, err
 }
 
-func (l *lab) owned(name string) (bool, error) {
-	exists, err := l.exists(name)
+func (l *lab) owned(ctx context.Context, name string) (bool, error) {
+	exists, err := l.exists(ctx, name)
 	if err != nil || !exists {
 		return exists, err
 	}
 	var tag string
-	err = l.accountCommand(&tag, "group", "show", "-n", name, "--query", "tags.\"gaia-test\"")
+	err = l.accountCommand(ctx, &tag, "group", "show", "-n", name, "--query", "tags.\"gaia-test\"")
 	if err != nil {
 		return false, err
 	}
@@ -39,17 +40,17 @@ func (l *lab) owned(name string) (bool, error) {
 	return true, nil
 }
 
-func (l *lab) provision() error {
-	if err := l.accountCommand(nil, "group", "create", "-n", l.VaultGroup, "-l", l.opts.region, "--tags", "gaia-test="+l.Run); err != nil {
+func (l *lab) provision(ctx context.Context) error {
+	if err := l.accountCommand(ctx, nil, "group", "create", "-n", l.VaultGroup, "-l", l.opts.region, "--tags", "gaia-test="+l.Run); err != nil {
 		return err
 	}
-	if err := l.accountCommand(nil, "keyvault", "create", "-n", l.Vault, "-g", l.VaultGroup, "-l", l.opts.region, "--enable-rbac-authorization", "true", "--default-action", "Deny", "--bypass", "None", "--retention-days", "7", "--tags", "gaia-test="+l.Run); err != nil {
+	if err := l.accountCommand(ctx, nil, "keyvault", "create", "-n", l.Vault, "-g", l.VaultGroup, "-l", l.opts.region, "--enable-rbac-authorization", "true", "--default-action", "Deny", "--bypass", "None", "--retention-days", "7", "--tags", "gaia-test="+l.Run); err != nil {
 		return err
 	}
-	if err := l.allowVaultIP(l.opts.ip); err != nil {
+	if err := l.allowVaultIP(ctx, l.opts.ip); err != nil {
 		return err
 	}
-	if err := l.prepareVault(); err != nil {
+	if err := l.prepareVault(ctx); err != nil {
 		return err
 	}
 	matchURI := map[string]any{
@@ -97,18 +98,18 @@ func (l *lab) provision() error {
 		return err
 	}
 	for _, args := range [][]string{{"init", "-backend=false", terraformNoInput, "-lockfile=readonly"}, {"plan", terraformNoInput, "-out=create.plan"}, {"apply", terraformNoInput, "create.plan"}} {
-		if err := l.tf(args...); err != nil {
+		if err := l.tf(ctx, args...); err != nil {
 			return err
 		}
 	}
-	data, err := l.capture("terraform", terraformDirectoryFlag+l.stack(), "output", "-json")
+	data, err := l.capture(ctx, "terraform", terraformDirectoryFlag+l.stack(), "output", "-json")
 	if err != nil {
 		return err
 	}
 	if err := l.loadProvisionOutputs(data); err != nil {
 		return err
 	}
-	return l.accountCommand(nil, "aks", "get-credentials", "-g", l.Group, "-n", l.output["cluster"], "--file", l.file("kube"))
+	return l.accountCommand(ctx, nil, "aks", "get-credentials", "-g", l.Group, "-n", l.output["cluster"], "--file", l.file("kube"))
 }
 
 func (l *lab) loadProvisionOutputs(data []byte) error {
@@ -131,14 +132,14 @@ func (l *lab) loadProvisionOutputs(data []byte) error {
 	return nil
 }
 
-func (l *lab) allowVaultIP(ip string) error {
-	return l.accountCommand(nil, "keyvault", "network-rule", "add", "-n", l.Vault, "--ip-address", ip+"/32")
+func (l *lab) allowVaultIP(ctx context.Context, ip string) error {
+	return l.accountCommand(ctx, nil, "keyvault", "network-rule", "add", "-n", l.Vault, "--ip-address", ip+"/32")
 }
 
-func (l *lab) retireGateway() error {
+func (l *lab) retireGateway(ctx context.Context) error {
 	// Read only the API endpoint; a stale kubeconfig must not target another cluster.
 	var clusters []struct{ Name, Fqdn string }
-	if err := l.accountCommand(&clusters, "aks", "list", "-g", l.Group); err != nil {
+	if err := l.accountCommand(ctx, &clusters, "aks", "list", "-g", l.Group); err != nil {
 		return err
 	}
 	var endpoint string
@@ -154,7 +155,7 @@ func (l *lab) retireGateway() error {
 	if endpoint == "" {
 		return errors.New("could not identify the rehearsal AKS endpoint")
 	}
-	server, err := l.capture("kubectl", "config", "view", "--minify", "-o", "jsonpath={.clusters[0].cluster.server}")
+	server, err := l.capture(ctx, "kubectl", "config", "view", "--minify", "-o", "jsonpath={.clusters[0].cluster.server}")
 	if err != nil {
 		return err
 	}
@@ -162,7 +163,7 @@ func (l *lab) retireGateway() error {
 	if err != nil || address.Scheme != "https" || !strings.EqualFold(address.Hostname(), endpoint) {
 		return errors.New("kubeconfig does not match the rehearsal AKS endpoint")
 	}
-	raw, err := l.capture("kubectl", "api-resources", "-o", "name")
+	raw, err := l.capture(ctx, "kubectl", "api-resources", "-o", "name")
 	if err != nil {
 		return err
 	}
@@ -178,7 +179,7 @@ func (l *lab) retireGateway() error {
 	} {
 		if slices.Contains(kinds, r.kind) {
 			args := append([]string{"-n", "gaia", "delete", r.kind}, r.names...)
-			if err := l.k(append(args, "--ignore-not-found", "--timeout=15m")...); err != nil {
+			if err := l.k(ctx, append(args, "--ignore-not-found", "--timeout=15m")...); err != nil {
 				return err
 			}
 		}
@@ -186,8 +187,8 @@ func (l *lab) retireGateway() error {
 	return nil
 }
 
-func (l *lab) finish() error {
-	if err := l.cleanup(); err != nil {
+func (l *lab) finish(ctx context.Context) error {
+	if err := l.cleanup(ctx); err != nil {
 		return fmt.Errorf("keep %s and retry --cleanup: %w", l.work, err)
 	}
 	dir, err := cleanupDir(l.work)
@@ -201,87 +202,118 @@ func (l *lab) finish() error {
 	return nil
 }
 
-func (l *lab) cleanup() error {
-	mainExists, err := l.owned(l.Group)
+func (l *lab) cleanup(ctx context.Context) error {
+	mainExists, err := l.owned(ctx, l.Group)
 	if err != nil {
 		return err
 	}
-	vaultExists, err := l.owned(l.VaultGroup)
+	vaultExists, err := l.owned(ctx, l.VaultGroup)
 	if err != nil {
 		return err
 	}
+	if err = l.ensureRetired(ctx, mainExists); err != nil {
+		return err
+	}
+	if err = l.destroyStack(ctx); err != nil {
+		return err
+	}
+	if err = l.deleteResidualGroups(ctx, vaultExists); err != nil {
+		return err
+	}
+	return l.verifyGroupsGone(ctx)
+}
+
+func (l *lab) ensureRetired(ctx context.Context, mainExists bool) error {
 	marker := l.file("gateways-retired")
-	if _, err = os.Stat(marker); errors.Is(err, os.ErrNotExist) {
-		if mainExists {
-			if _, err := os.Stat(l.file("kube")); err == nil {
-				if err := l.retireGateway(); err != nil {
-					return err
-				}
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			if exists, err := l.exists(l.Nodes); err != nil {
-				return err
-			} else if exists {
-				err = l.until("controller-owned Azure gateway retirement", 18*time.Minute, func() (bool, error) {
-					var ids []string
-					err := l.accountCommand(&ids, "resource", "list", "-g", l.Nodes, "--resource-type", "Microsoft.ServiceNetworking/trafficControllers", "--query", "[].id")
-					return len(ids) == 0, err
-				})
-				if err != nil {
-					return err
-				}
-			}
+	if _, err := os.Stat(marker); err == nil {
+		if data, e := os.ReadFile(marker); e != nil || string(data) != l.Run {
+			return errors.New("invalid gateway retirement checkpoint")
 		}
-		// Once the controller has retired its gateway, Terraform can destroy AKS.
-		// A resumed cleanup no longer needs a Kubernetes API that may already be gone.
-		if err = os.WriteFile(marker, []byte(l.Run), 0600); err != nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if mainExists {
+		if err := l.retireAndWait(ctx); err != nil {
 			return err
 		}
+	}
+	// Once the controller has retired its gateway, Terraform can destroy AKS.
+	// A resumed cleanup no longer needs a Kubernetes API that may already be gone.
+	return os.WriteFile(marker, []byte(l.Run), 0600)
+}
+
+func (l *lab) retireAndWait(ctx context.Context) error {
+	if _, err := os.Stat(l.file("kube")); err == nil {
+		if err := l.retireGateway(ctx); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	exists, err := l.exists(ctx, l.Nodes)
+	if err != nil || !exists {
+		return err
+	}
+	return l.until(ctx, "controller-owned Azure gateway retirement", 18*time.Minute, func() (bool, error) {
+		var ids []string
+		err := l.accountCommand(ctx, &ids, "resource", "list", "-g", l.Nodes, "--resource-type", "Microsoft.ServiceNetworking/trafficControllers", "--query", "[].id")
+		return len(ids) == 0, err
+	})
+}
+
+func (l *lab) destroyStack(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(l.stack(), "terraform.tfstate")); errors.Is(err, os.ErrNotExist) {
+		return nil
 	} else if err != nil {
 		return err
-	} else if data, e := os.ReadFile(marker); e != nil || string(data) != l.Run {
-		return errors.New("invalid gateway retirement checkpoint")
 	}
-	if _, e := os.Stat(filepath.Join(l.stack(), "terraform.tfstate")); e == nil {
-		if err = l.tf("plan", "-destroy", terraformNoInput, "-out=destroy.plan"); err != nil {
-			return err
-		}
-		plan, err := l.capture("terraform", terraformDirectoryFlag+l.stack(), "show", "-json", "destroy.plan")
-		if err != nil {
-			return err
-		}
-		if err = l.checkDestroyPlan(plan); err != nil {
-			return err
-		}
-		if err = l.tf("apply", terraformNoInput, "destroy.plan"); err != nil {
-			return err
-		}
-		state, err := l.capture("terraform", terraformDirectoryFlag+l.stack(), "state", "list")
-		if err != nil {
-			return err
-		}
-		if len(strings.TrimSpace(string(state))) != 0 {
-			return errors.New("Terraform still has resources in state")
-		}
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return e
-	}
-	// A process can stop after Azure creates the tagged group and before Terraform records it.
-	if still, err := l.owned(l.Group); err != nil {
+	if err := l.tf(ctx, "plan", "-destroy", terraformNoInput, "-out=destroy.plan"); err != nil {
 		return err
-	} else if still {
-		if err = l.accountCommand(nil, "group", "delete", "-n", l.Group, "--yes"); err != nil {
-			return err
-		}
+	}
+	plan, err := l.capture(ctx, "terraform", terraformDirectoryFlag+l.stack(), "show", "-json", "destroy.plan")
+	if err != nil {
+		return err
+	}
+	if err = l.checkDestroyPlan(plan); err != nil {
+		return err
+	}
+	if err = l.tf(ctx, "apply", terraformNoInput, "destroy.plan"); err != nil {
+		return err
+	}
+	state, err := l.capture(ctx, "terraform", terraformDirectoryFlag+l.stack(), "state", "list")
+	if err != nil {
+		return err
+	}
+	if len(strings.TrimSpace(string(state))) != 0 {
+		return errors.New("Terraform still has resources in state")
+	}
+	return nil
+}
+
+func (l *lab) deleteResidualGroups(ctx context.Context, vaultExists bool) error {
+	// A process can stop after Azure creates the tagged group and before Terraform records it.
+	if err := l.deleteOwnedGroup(ctx, l.Group); err != nil {
+		return err
 	}
 	if vaultExists {
-		if err = l.accountCommand(nil, "group", "delete", "-n", l.VaultGroup, "--yes"); err != nil {
-			return err
-		}
+		return l.deleteOwnedGroup(ctx, l.VaultGroup)
 	}
+	return nil
+}
+
+func (l *lab) deleteOwnedGroup(ctx context.Context, name string) error {
+	// Gateway retirement and Terraform destruction can outlast the initial ownership check.
+	owned, err := l.owned(ctx, name)
+	if err != nil || !owned {
+		return err
+	}
+	return l.accountCommand(ctx, nil, "group", "delete", "-n", name, "--yes")
+}
+
+func (l *lab) verifyGroupsGone(ctx context.Context) error {
 	for _, name := range []string{l.Group, l.Nodes, l.VaultGroup} {
-		if exists, e := l.exists(name); e != nil {
+		if exists, e := l.exists(ctx, name); e != nil {
 			return e
 		} else if exists {
 			return fmt.Errorf("resource group remains: %s", name)
