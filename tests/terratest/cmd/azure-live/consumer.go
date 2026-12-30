@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -50,16 +51,16 @@ func readOwner(path string) (map[string]string, error) {
 	return values, nil
 }
 
-func (l *lab) importImage(image, repository string) (string, error) {
+func (l *lab) importImage(ctx context.Context, image, repository string) (string, error) {
 	source, ref, _ := strings.Cut(image, "/")
 	name, _, _ := strings.Cut(source, ".")
 	var id string
-	if err := l.accountCommand(&id, "acr", "show", "-n", name, "--query", "id"); err != nil {
+	if err := l.accountCommand(ctx, &id, "acr", "show", "-n", name, "--query", "id"); err != nil {
 		return "", err
 	}
 	registry := l.output["registry"]
 	name, _, _ = strings.Cut(registry, ".")
-	if err := l.accountCommand(nil, "acr", "import", "-n", name, "--registry", id, "--source", ref, "--image", repository+":acceptance"); err != nil {
+	if err := l.accountCommand(ctx, nil, "acr", "import", "-n", name, "--registry", id, "--source", ref, "--image", repository+":acceptance"); err != nil {
 		return "", err
 	}
 	_, digest, _ := strings.Cut(ref, "@")
@@ -74,17 +75,15 @@ func imageOverride(dir, image string) error {
 	return appendText(filepath.Join(dir, "kustomization.yaml"), "\nimages:\n  - name: registry.example.com/gaia/example-app\n    newName: "+repo+"\n    digest: "+digest+"\n")
 }
 
-func (l *lab) consumer(origin, image string) (string, error) {
-	if l.gatewayImage != "" {
-		if err := l.deliverMcpIdentities(); err != nil {
-			return "", err
-		}
-	}
+func (l *lab) consumerEnvironment(origin string) (map[string]string, error) {
 	u, err := url.Parse(origin)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	vals := map[string]string{
+		// The approval fixture runs in production mode without any paid provider credentials.
+		"OPENAI_LLM_PROVIDER_ENABLED":     "false",
+		"DEFAULT_MODEL":                   "example-provider/approval-demo",
 		"GAIA_FRAMEWORK_CONFIG_DIR":       "/app",
 		"GAIA_AUTH_EMAIL_ENABLED":         "true",
 		"NOTIFICATIONS_PUSH_APNS_ENABLED": "false",
@@ -106,7 +105,20 @@ func (l *lab) consumer(origin, image string) (string, error) {
 	for _, key := range strings.Fields("API_BASE_URL JWT_ISSUER FRONTEND_BASE_URL FRONTEND_ALLOWED_URLS ALLOWED_ORIGINS WEBAUTHN_ORIGIN_PRIMARY AUTH_CLIENT_WEB_ALLOWED_ORIGIN_PRIMARY") {
 		vals[key] = origin
 	}
-	err = l.object("create", map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]string{"name": "gaia-env", "namespace": "gaia"}, "type": "Opaque", "stringData": vals})
+	return vals, nil
+}
+
+func (l *lab) consumer(ctx context.Context, origin, image string) (string, error) {
+	if l.gatewayImage != "" {
+		if err := l.deliverMcpIdentities(ctx); err != nil {
+			return "", err
+		}
+	}
+	vals, err := l.consumerEnvironment(origin)
+	if err != nil {
+		return "", err
+	}
+	err = l.object(ctx, "create", map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]string{"name": "gaia-env", "namespace": "gaia"}, "type": "Opaque", "stringData": vals})
 	if err != nil {
 		return "", err
 	}
@@ -136,37 +148,37 @@ func (l *lab) settings(mode, host string) error {
 	return os.WriteFile(l.file("gitops", "overlays", mode, "settings.env"), []byte(content), 0600)
 }
 
-func (l *lab) qualify() error {
+func (l *lab) qualify(ctx context.Context) error {
 	if err := copyTree(filepath.Join(l.root, "gitops"), l.file("gitops")); err != nil {
 		return err
 	}
-	if err := l.k("create", "namespace", "gaia"); err != nil {
+	if err := l.k(ctx, "create", "namespace", "gaia"); err != nil {
 		return err
 	}
-	image, err := l.importImage(l.opts.image, "gaia/consumer")
+	image, err := l.importImage(ctx, l.opts.image, "gaia/consumer")
 	if err != nil {
 		return err
 	}
 	if l.opts.gatewayImage != "" {
-		l.gatewayImage, err = l.importImage(l.opts.gatewayImage, "gaia/mcp-gateway")
+		l.gatewayImage, err = l.importImage(ctx, l.opts.gatewayImage, "gaia/mcp-gateway")
 		if err != nil {
 			return err
 		}
-		if err = l.test("TestPrepareMcpIdentities", "2m", map[string]string{"GAIA_MCP_PREPARE": "1", "GAIA_MCP_VAULT_INPUT": l.work, "GAIA_KUBE_CONTEXT": l.output["cluster"], "GAIA_TEST_NAMESPACE": "gaia"}); err != nil {
+		if err = l.test(ctx, "TestPrepareMcpIdentities", "2m", map[string]string{"GAIA_MCP_PREPARE": "1", "GAIA_MCP_VAULT_INPUT": l.work, "GAIA_KUBE_CONTEXT": l.output["cluster"], "GAIA_TEST_NAMESPACE": "gaia"}); err != nil {
 			return err
 		}
 	}
 	if l.opts.gitops != "" {
-		return l.gitOps(image)
+		return l.gitOps(ctx, image)
 	}
-	if err = l.steps(
+	if err = l.steps(ctx,
 		[]string{"kubectl", "apply", "--server-side", "-f", "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.4.1/standard-install.yaml"},
 		[]string{"helm", "upgrade", "--install", "gaia-alb", "oci://mcr.microsoft.com/application-lb/charts/alb-controller", "--version", "1.8.12", "--namespace", "azure-alb-system", "--create-namespace", "--set", "albController.namespace=azure-alb-system", "--set", "albController.podIdentity.clientID=" + l.output["controller_client_id"], "--wait", "--timeout", "8m"},
 	); err != nil {
 		return err
 	}
 	const host = "api.gaia.test"
-	if err = l.credentials(host); err != nil {
+	if err = l.credentials(ctx, host); err != nil {
 		return err
 	}
 	for _, mode := range []string{"byo", "managed"} {
@@ -177,22 +189,22 @@ func (l *lab) qualify() error {
 		if err = os.WriteFile(filepath.Join(dir, "waf.env"), []byte("policyId="+l.output["gateway_waf_id"]+"\n"), 0600); err != nil {
 			return err
 		}
-		if err = l.k("apply", "-k", dir); err != nil {
+		if err = l.k(ctx, "apply", "-k", dir); err != nil {
 			return err
 		}
 	}
-	dir, err := l.consumer("https://"+host, image)
+	dir, err := l.consumer(ctx, "https://"+host, image)
 	if err != nil {
 		return err
 	}
-	if err = l.k("apply", "-k", dir); err != nil {
+	if err = l.k(ctx, "apply", "-k", dir); err != nil {
 		return err
 	}
-	if err = l.k("-n", "gaia", "rollout", "status", "deployment/gaia-example", "--timeout=10m"); err != nil {
+	if err = l.k(ctx, "-n", "gaia", "rollout", "status", "deployment/gaia-example", "--timeout=10m"); err != nil {
 		return err
 	}
 	check := func(tls string) error {
-		return l.test("TestAzureGateways|TestAzureGatewayOwnership", "35m", map[string]string{
+		return l.test(ctx, "TestAzureGateways|TestAzureGatewayOwnership", "35m", map[string]string{
 			"GAIA_AKS_LIVE":       "1",
 			"GAIA_AKS_STACK":      l.stack(),
 			"GAIA_AKS_NODE_GROUP": l.Nodes,
@@ -200,25 +212,25 @@ func (l *lab) qualify() error {
 			"GAIA_BACKEND_TLS":    tls,
 		})
 	}
-	if err = l.verifyMcpTransport(); err != nil {
+	if err = l.verifyMcpTransport(ctx); err != nil {
 		return err
 	}
 	if err = check("0"); err != nil {
 		return err
 	}
-	if err = l.backendTLS(image); err != nil {
+	if err = l.backendTLS(ctx, image); err != nil {
 		return err
 	}
 	if err = check("1"); err != nil {
 		return err
 	}
-	if err := l.secrets(); err != nil {
+	if err := l.secrets(ctx); err != nil {
 		return err
 	}
 	if l.gatewayImage == "" {
 		return nil
 	}
-	return l.test("TestMcpGatewayOutageRecovery", "12m", map[string]string{
+	return l.test(ctx, "TestMcpGatewayOutageRecovery", "12m", map[string]string{
 		"GAIA_MCP_OUTAGE_CYCLE": "1", "GAIA_AKS_STACK": l.stack(), "GAIA_GATEWAY_CA": l.file("ca.pem"),
 	})
 }

@@ -15,7 +15,7 @@ func TestMcpOverlaysPreserveConsumerTLS(t *testing.T) {
 	}
 	root, err := repository()
 	require.NoError(t, err)
-	l := lab{Context: t.Context(), root: root, work: t.TempDir()}
+	l := lab{root: root, work: t.TempDir()}
 	require.NoError(t, copyTree(filepath.Join(root, "gitops"), l.file("gitops")))
 	digest := "@sha256:" + strings.Repeat("a", 64)
 	for _, scenario := range []struct {

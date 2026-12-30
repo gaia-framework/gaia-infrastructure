@@ -211,8 +211,11 @@ async function run() {
   }
 }
 
-run().catch(error => {
+try {
+  await run();
+} catch (error) {
   // Never print HTTP request URLs or SDK objects, which can carry publisher grants.
-  console.error(String(error.message).replace(/(?:https?|wss?):\/\/\S+/gi, "[endpoint]").replace(/eyJ[\w.-]+/g, "[token]"));
+  const message = error instanceof Error ? error.message : "Media qualification failed";
+  console.error(message.replace(/(?:https?|wss?):\/\/\S+/gi, "[endpoint]").replace(/eyJ[\w.-]+/g, "[token]"));
   process.exitCode = 1;
-});
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -13,7 +14,7 @@ import (
 
 const certManagerRelease = "cert-manager"
 
-func (l *lab) credentials(host string) error {
+func (l *lab) credentials(ctx context.Context, host string) error {
 	start := time.Now().Add(-time.Minute)
 	ca := &x509.Certificate{Subject: pkix.Name{CommonName: "GAIA test CA"}, NotBefore: start, NotAfter: start.Add(48 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
 	leaf := &x509.Certificate{Subject: pkix.Name{CommonName: host}, DNSNames: []string{host}, NotBefore: start, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
@@ -44,11 +45,11 @@ func (l *lab) credentials(host string) error {
 			return err
 		}
 	}
-	return l.k("-n", "gaia", "create", "secret", "tls", "gaia-gateway-tls", "--cert", l.file("edge.pem"), "--key", l.file("edge.key"))
+	return l.k(ctx, "-n", "gaia", "create", "secret", "tls", "gaia-gateway-tls", "--cert", l.file("edge.pem"), "--key", l.file("edge.key"))
 }
 
-func (l *lab) backendTLS(image string) error {
-	if err := l.steps(
+func (l *lab) backendTLS(ctx context.Context, image string) error {
+	if err := l.steps(ctx,
 		[]string{"helm", "upgrade", "--install", certManagerRelease, certManagerRelease, "--repo", "https://charts.jetstack.io", "--version", "v1.21.3", "--set", "crds.enabled=true", "--namespace", certManagerRelease, "--create-namespace", "--wait", "--timeout", "8m"},
 		[]string{"kubectl", "-n", "gaia", "create", "secret", "tls", "issuer-keypair", "--cert", l.file("ca.pem"), "--key", l.file("ca.key")},
 		[]string{"kubectl", "-n", "gaia", "create", "secret", "generic", "gaia-backend-ca-public", "--from-file=ca.crt=" + l.file("ca.pem")},
@@ -56,7 +57,7 @@ func (l *lab) backendTLS(image string) error {
 		return err
 	}
 	for _, name := range []string{"backend-issuer", "gateway-issuer"} {
-		if err := l.object("apply", map[string]any{"apiVersion": "cert-manager.io/v1", "kind": "Issuer", "metadata": map[string]string{"name": name, "namespace": "gaia"}, "spec": map[string]any{"ca": map[string]string{"secretName": "issuer-keypair"}}}); err != nil {
+		if err := l.object(ctx, "apply", map[string]any{"apiVersion": "cert-manager.io/v1", "kind": "Issuer", "metadata": map[string]string{"name": name, "namespace": "gaia"}, "spec": map[string]any{"ca": map[string]string{"secretName": "issuer-keypair"}}}); err != nil {
 			return err
 		}
 	}
@@ -71,7 +72,7 @@ func (l *lab) backendTLS(image string) error {
 			return err
 		}
 	}
-	if err := l.steps(
+	if err := l.steps(ctx,
 		[]string{"kubectl", "apply", "-k", dir},
 		[]string{"kubectl", "-n", "gaia", "wait", "--for=condition=Ready", "certificate/gaia-backend-tls", "--timeout=3m"},
 		[]string{"kubectl", "-n", "gaia", "rollout", "status", "deploy/gaia-example", "--timeout=6m"},
@@ -79,10 +80,10 @@ func (l *lab) backendTLS(image string) error {
 		return err
 	}
 	for _, mode := range []string{"byo", "managed"} {
-		if err := l.k("apply", "-k", l.file("gitops", "examples", mode+"-https")); err != nil {
+		if err := l.k(ctx, "apply", "-k", l.file("gitops", "examples", mode+"-https")); err != nil {
 			return err
 		}
-		if err := l.k("-n", "gaia", "wait", "--for=condition=Ready", "certificate/gaia-"+mode+"-edge-tls", "--timeout=3m"); err != nil {
+		if err := l.k(ctx, "-n", "gaia", "wait", "--for=condition=Ready", "certificate/gaia-"+mode+"-edge-tls", "--timeout=3m"); err != nil {
 			return err
 		}
 	}

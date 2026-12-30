@@ -8,7 +8,9 @@ Install Azure CLI, Terraform, kubectl, Helm and the Go version in [the test modu
 
 Put the Go installation on an absolute, trusted PATH outside the checkout. The runner resolves symlinks and pins the executable before provisioning. On Unix it rejects world-writable installations. On Windows, restrict write access to the toolchain directory using its ACLs. The cleanup command does not run acceptance tests.
 
-Prepare **fresh** test signing keys, application encryption keys and an initial owner in a private backend.env file. The framework's self-hosted initializer can create a disposable backend.env in a private directory. Follow the self-hosting guide for your framework version. The harness chooses test-only storage, origins and SQLite. The image must implement the example application's approval-aware provider. Supply its ACR digest. Other consumer apps should use an acceptance action from their own application.
+Prepare **fresh** test signing keys, application encryption keys and an initial owner in a private backend.env file. The framework's self-hosted initializer can create a disposable backend.env in a private directory. Follow the self-hosting guide for your framework version. The harness chooses test-only storage, origins and SQLite.
+
+Supply the ACR digest of an image with the example application's approval-aware provider. The rehearsal selects `example-provider/approval-demo` and sets `OPENAI_LLM_PROVIDER_ENABLED=false` so the production image can start without an OpenAI key. Other consumer apps should use an acceptance action from their own application.
 
 ```sh
 go -C tests/terratest run ./cmd/azure-live \
@@ -47,7 +49,13 @@ After Ctrl+C, a reboot or a teardown error, make sure the original launcher and 
 go -C tests/terratest run ./cmd/azure-live --cleanup "$REHEARSAL_DIRECTORY"
 ```
 
-Keep the directory private until teardown succeeds. It contains state and disposable credentials. The saved checkpoint lets cleanup resume after the cluster API has gone away. A mismatched group tag, kubeconfig endpoint or out-of-scope destroy plan stops cleanup. Use the launcher flag `--node-vm-size SIZE` to pick an AKS node size available in your subscription and region before starting a new rehearsal.
+Keep the directory private until teardown succeeds. It contains state and disposable credentials. If cleanup is interrupted, repeat the same command once the previous process has stopped.
+
+- Before the `gateways-retired` checkpoint, cleanup repeats the gateway retirement checks. After that checkpoint it can resume without reaching the Kubernetes API.
+- Cleanup checks ownership again on each run. When Terraform state exists, it generates and validates a fresh destroy plan and verifies that the state is empty before removing residual groups.
+- A mismatched group tag, kubeconfig endpoint, checkpoint or out-of-scope destroy plan stops cleanup. Inspect the subscription and saved state before retrying. Never edit the checkpoint to skip a check.
+
+Use the launcher flag `--node-vm-size SIZE` to pick an AKS node size available in your subscription and region before starting a new rehearsal.
 
 For local or App Service acceptance, follow the [deployment test matrix](../README.md). An AKS pass does not qualify those different runtime paths.
 
