@@ -293,19 +293,22 @@ func (l *lab) destroyStack(ctx context.Context) error {
 
 func (l *lab) deleteResidualGroups(ctx context.Context, vaultExists bool) error {
 	// A process can stop after Azure creates the tagged group and before Terraform records it.
-	if still, err := l.owned(ctx, l.Group); err != nil {
+	if err := l.deleteOwnedGroup(ctx, l.Group); err != nil {
 		return err
-	} else if still {
-		if err := l.accountCommand(ctx, nil, "group", "delete", "-n", l.Group, "--yes"); err != nil {
-			return err
-		}
 	}
 	if vaultExists {
-		if err := l.accountCommand(ctx, nil, "group", "delete", "-n", l.VaultGroup, "--yes"); err != nil {
-			return err
-		}
+		return l.deleteOwnedGroup(ctx, l.VaultGroup)
 	}
 	return nil
+}
+
+func (l *lab) deleteOwnedGroup(ctx context.Context, name string) error {
+	// Gateway retirement and Terraform destruction can outlast the initial ownership check.
+	owned, err := l.owned(ctx, name)
+	if err != nil || !owned {
+		return err
+	}
+	return l.accountCommand(ctx, nil, "group", "delete", "-n", name, "--yes")
 }
 
 func (l *lab) verifyGroupsGone(ctx context.Context) error {

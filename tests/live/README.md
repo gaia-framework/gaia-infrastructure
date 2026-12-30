@@ -52,7 +52,7 @@ go -C tests/terratest run ./cmd/azure-live --cleanup "$REHEARSAL_DIRECTORY"
 Keep the directory private until teardown succeeds. It contains state and disposable credentials. If cleanup is interrupted, repeat the same command once the previous process has stopped.
 
 - Before the `gateways-retired` checkpoint, cleanup repeats the gateway retirement checks. After that checkpoint it can resume without reaching the Kubernetes API.
-- Cleanup checks ownership again on each run. When Terraform state exists, it generates and validates a fresh destroy plan and verifies that the state is empty before removing residual groups.
+- Cleanup checks ownership on each run. When Terraform state exists, it generates and validates a fresh destroy plan and verifies that the state is empty. It rechecks the ownership tag immediately before deleting each remaining application or vault group.
 - A mismatched group tag, kubeconfig endpoint, checkpoint or out-of-scope destroy plan stops cleanup. Inspect the subscription and saved state before retrying. Never edit the checkpoint to skip a check.
 
 Use the launcher flag `--node-vm-size SIZE` to pick an AKS node size available in your subscription and region before starting a new rehearsal.

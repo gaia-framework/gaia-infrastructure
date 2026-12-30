@@ -108,6 +108,7 @@ func TestInterruptedCleanupResumesAtRetirementCheckpoint(t *testing.T) {
 		f.plan, f.show, f.apply, f.state,
 		groupExists(f.Group, true), groupOwner(f.Group, f.Run),
 		{"az group delete -n " + f.Group, ""},
+		groupExists(f.VaultGroup, true), groupOwner(f.VaultGroup, f.Run),
 		{"az group delete -n " + f.VaultGroup, ""},
 		groupExists(f.Group, false), groupExists(f.Nodes, false), groupExists(f.VaultGroup, false),
 	})
@@ -127,9 +128,14 @@ func TestCleanupRetainsUnsafeState(t *testing.T) {
 		{"nonempty state", f.Run, "still has resources in state", []cliStep{
 			f.plan, f.show, f.apply, f.state.withOutput("resource.remains"),
 		}},
-		{"owner changed", f.Run, "unexpected owner", []cliStep{
+		{"main owner changed", f.Run, "unexpected owner on " + f.Group, []cliStep{
 			f.plan, f.show, f.apply, f.state,
 			groupExists(f.Group, true), groupOwner(f.Group, "another-run"),
+		}},
+		{"vault owner changed", f.Run, "unexpected owner on " + f.VaultGroup, []cliStep{
+			f.plan, f.show, f.apply, f.state,
+			groupExists(f.Group, false),
+			groupExists(f.VaultGroup, true), groupOwner(f.VaultGroup, "another-run"),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,4 +150,16 @@ func TestCleanupRetainsUnsafeState(t *testing.T) {
 			require.Equal(t, tc.marker, string(data))
 		})
 	}
+}
+
+func TestCleanupSkipsVaultGroupAlreadyRemoved(t *testing.T) {
+	f := newCleanupFixture(t)
+	require.NoError(t, os.WriteFile(f.file("gateways-retired"), []byte(f.Run), 0600))
+	expectCLI(t, f.ownership, []cliStep{
+		f.plan, f.show, f.apply, f.state,
+		groupExists(f.Group, false), groupExists(f.VaultGroup, false),
+		groupExists(f.Group, false), groupExists(f.Nodes, false), groupExists(f.VaultGroup, false),
+	})
+	require.NoError(t, launch(t.Context(), f.args))
+	require.NoDirExists(t, f.work)
 }
