@@ -28,10 +28,23 @@ The test creates a uniquely tagged vault resource group and uses Terraform to pr
 
 For a local rehearsal, see [Qualify the MCP gateway on kind](mcp-kind.md). Follow the [private gateway operator guide](../../gitops/examples/mcp-gateway/README.md) for application and network settings. Pass `--mcp-gateway-image REGISTRY.azurecr.io/gaia/mcp-gateway@sha256:DIGEST` alongside `--image` to add the gateway to a direct, `--gitops byo` or `--gitops managed` rehearsal. The runner imports both private images, requests an AKS network policy engine and keeps the gateway off the public routes. Omit the flag to run the ordinary application rehearsal.
 
-Use a test consumer that implements both the existing approval demo and the deterministic `mcp receipt <challenge>` prompt. To build the one used here:
+Use a test consumer that implements both the existing approval demo and the deterministic `mcp receipt <challenge>` prompt. The fixture pins the provider and two tool files from [gaia-example-app at `96d6ac7`](https://github.com/gaia-framework/gaia-example-app/tree/96d6ac7eca33424054110075d01f0cb5c73a792f) by Git content hash. A checkout with those objects works even if its current files differ. A shallow clone of a newer branch may lack them.
+
+Set `FRAMEWORK` to a Framework checkout with TypeScript installed. Run these commands from the infrastructure root to fetch the pinned objects into a temporary repository. The builder reads the Git objects directly, so no checkout or example-app dependency install is required.
+
+```sh
+EXAMPLE_APP=$(mktemp -d) &&
+  git init "$EXAMPLE_APP" &&
+  git -C "$EXAMPLE_APP" fetch --no-tags --depth=1 https://github.com/gaia-framework/gaia-example-app.git 96d6ac7eca33424054110075d01f0cb5c73a792f &&
+  node tests/live/fixtures/mcp/check-consumer.mjs "$FRAMEWORK" "$EXAMPLE_APP"
+```
+
+The check stages the consumer in a temporary directory and tests approval, receipt and personal documentation prompts without a cluster. CI runs it against a single revision. When refreshing the fixture, update the builder pins, the workflow checkout and this revision together. Check runtime imports and repeat the [live rehearsal](mcp-kind.md) before adopting a different provider.
+
+To build the private image:
 
 1. Build the stock gateway and backend Dockerfiles from the same Framework Git revision, including its matching runtime base image. Push only to your private test registry.
-2. From the infrastructure checkout run `node tests/live/fixtures/mcp/build-consumer.mjs "$FRAMEWORK" "$EXAMPLE_APP" "$NEW_BUILD_DIR"`. The Framework checkout supplies TypeScript and the example-app checkout supplies three tracked files pinned by content in the builder. A fresh Git history containing the same files works. The staging directory must be new.
+2. Run `node tests/live/fixtures/mcp/build-consumer.mjs "$FRAMEWORK" "$EXAMPLE_APP" "$NEW_BUILD_DIR"` with a new staging directory.
 3. Build and push the generated Dockerfile with `--build-arg BACKEND_IMAGE=REGISTRY.azurecr.io/gaia/backend@sha256:DIGEST`. Supply the resulting **consumer** digest to `--image`. This image adds the fixture model and ordinary approval demo to the matching backend.
 4. Supply the disposable backend environment described below. Start the runner from `tests/terratest`. Check regional quota and availability of the node VM size for this subscription before starting. Use `--node-vm-size` if your region requires a different SKU. Keep the printed private rehearsal directory until teardown finishes.
 
