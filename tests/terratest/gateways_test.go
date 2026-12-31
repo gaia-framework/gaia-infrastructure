@@ -135,6 +135,26 @@ func marker(t *testing.T) string {
 	return hex.EncodeToString(data[:])
 }
 
+func checkBackendTLSLogs(pods []core.Pod, path, canary string, readLogs func(string) ([]byte, error)) (bool, error) {
+	found := false
+	for _, pod := range pods {
+		if pod.DeletionTimestamp != nil {
+			continue
+		}
+		data, err := readLogs(pod.Name)
+		if err != nil {
+			return false, err
+		}
+		logs := string(data)
+		if strings.Contains(logs, canary) {
+			return false, fmt.Errorf("backend proxy logged a synthetic query token")
+		}
+		// Keep checking the other pods for leaked query parameters after a match.
+		found = found || strings.Contains(logs, "GET "+path+" ")
+	}
+	return found, nil
+}
+
 func (l lab) verifyBackendTLS(t *testing.T, s *session) {
 	t.Helper()
 	path := "/tls-" + marker(t)
@@ -147,22 +167,10 @@ func (l lab) verifyBackendTLS(t *testing.T, s *session) {
 		if err != nil {
 			return false, err
 		}
-		found := false
-		since := int64(60)
-		for _, pod := range pods.Items {
-			if pod.DeletionTimestamp != nil {
-				continue
-			}
-			data, err := l.client.CoreV1().Pods(l.namespace).GetLogs(pod.Name, &core.PodLogOptions{Container: "backend-tls", SinceSeconds: &since}).DoRaw(ctx)
-			if err != nil {
-				return false, err
-			}
-			if strings.Contains(string(data), canary) {
-				return false, fmt.Errorf("backend proxy logged a synthetic query token")
-			}
-			found = found || strings.Contains(string(data), "GET "+path+" ")
-		}
-		return found, nil
+		return checkBackendTLSLogs(pods.Items, path, canary, func(name string) ([]byte, error) {
+			since := int64(60)
+			return l.client.CoreV1().Pods(l.namespace).GetLogs(name, &core.PodLogOptions{Container: "backend-tls", SinceSeconds: &since}).DoRaw(ctx)
+		})
 	})
 	require.NoError(t, err, "request must reach the TLS sidecar without logging query parameters")
 }
