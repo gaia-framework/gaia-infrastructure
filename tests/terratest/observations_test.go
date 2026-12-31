@@ -23,6 +23,33 @@ func TestControllerDeploymentScope(t *testing.T) {
 	require.Empty(t, controllerDeployment([]any{deployment(namespace, nil), valid}, namespace))
 }
 
+func TestBackendTLSLogsCheckEveryActivePod(t *testing.T) {
+	deleted := metav1.Now()
+	pods := []core.Pod{
+		{ObjectMeta: metav1.ObjectMeta{Name: "old", DeletionTimestamp: &deleted}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "first"}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "last"}},
+	}
+	logs := map[string]string{"old": "canary", "first": "GET /probe HTTP/1.1"}
+	check := func() (bool, error) {
+		return checkBackendTLSLogs(pods, "/probe", "canary", func(name string) ([]byte, error) {
+			return []byte(logs[name]), nil
+		})
+	}
+	found, err := check()
+	require.NoError(t, err)
+	require.True(t, found)
+
+	logs["last"] = "GET /probe?token=canary HTTP/1.1"
+	_, err = check()
+	require.ErrorContains(t, err, "logged a synthetic query token")
+
+	logs["first"], logs["last"] = "GET /probe-other HTTP/1.1", ""
+	found, err = check()
+	require.NoError(t, err)
+	require.False(t, found)
+}
+
 func TestCurrentRouteAddress(t *testing.T) {
 	const name = "frontend"
 	ip, host := gateway.IPAddressType, gateway.HostnameAddressType
