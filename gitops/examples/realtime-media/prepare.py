@@ -13,6 +13,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
+CA_KEY = "ca.key"
+CA_CERTIFICATE = "ca.crt"
+
+
 def issue_certificate(out, write, service, ns, prefix=""):
     def cert(*args):
         subprocess.run(
@@ -21,7 +25,7 @@ def issue_certificate(out, write, service, ns, prefix=""):
 
     host = f"{service}.{ns}.svc"
     # The CA key stays outside Kubernetes. Each workload gets only its own leaf key.
-    if not (out / "ca.key").exists():
+    if not (out / CA_KEY).exists():
         cert(
             "req",
             "-x509",
@@ -29,9 +33,9 @@ def issue_certificate(out, write, service, ns, prefix=""):
             "rsa:2048",
             "-nodes",
             "-keyout",
-            "ca.key",
+            CA_KEY,
             "-out",
-            "ca.crt",
+            CA_CERTIFICATE,
             "-days",
             "90",
             "-subj",
@@ -63,9 +67,9 @@ def issue_certificate(out, write, service, ns, prefix=""):
         "-in",
         prefix + "server.csr",
         "-CA",
-        "ca.crt",
+        CA_CERTIFICATE,
         "-CAkey",
-        "ca.key",
+        CA_KEY,
         "-CAcreateserial",
         "-out",
         prefix + "public.crt",
@@ -162,14 +166,14 @@ def endpoint(parser, url, schemes):
 def cluster_service(host):
     labels = host.removesuffix(".").split(".")
     # Numeric single labels can be interpreted as IPv4 addresses by URL parsers.
-    if len(labels) == 1 and re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[0]):
+    if len(labels) == 1 and re.fullmatch(r"\d+|0x[0-9a-f]*", labels[0], re.ASCII):
         return False
     if len(labels) > 1 and labels[-1] != "svc" and labels[-3:] != ["svc", "cluster", "local"]:
         return False
     return all(re.fullmatch(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?", label) for label in labels)
 
 
-def main():
+def parse_arguments():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--directory", required=True, type=Path)
     p.add_argument("--namespace", required=True)
@@ -185,8 +189,10 @@ def main():
     p.add_argument("--azure-account")
     p.add_argument("--container")
     p.add_argument("--azure-account-key-file", type=Path)
-    args = p.parse_args()
-    azure = azure_settings(p, args)
+    return p, p.parse_args()
+
+
+def validate_endpoints(p, args):
     ns = args.namespace
     if len(ns) > 63 or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", ns):
         p.error("Supply a Kubernetes namespace name")
@@ -203,9 +209,14 @@ def main():
         p.error("Use HTTPS for webhooks outside Kubernetes")
     if viewer.path not in ("", "/") or not whip.path.endswith("/whip"):
         p.error("Supply a viewer base URL and a WHIP endpoint ending in /whip")
+    api_url, issue_api_certificate, insecure_api = livekit_origin(p, ns, args.livekit_api_url)
+    return api_url, issue_api_certificate, insecure_api or webhook.scheme == "http"
+
+
+def livekit_origin(p, ns, api_override):
     service = f"media-livekit.{ns}.svc"
-    issue_api_certificate = args.livekit_api_url is None
-    api_url = f"https://{service}:8443" if issue_api_certificate else args.livekit_api_url
+    issue_api_certificate = api_override is None
+    api_url = f"https://{service}:8443" if issue_api_certificate else api_override
     api = endpoint(p, api_url, {"https", "http"})
     if api.path not in ("", "/"):
         p.error("Supply a LiveKit API origin without a path prefix. The SDK sends requests to /twirp/ at the host root.")
@@ -213,7 +224,11 @@ def main():
         if api.hostname != service or api.port != 7880:
             p.error("HTTP is restricted to the original LiveKit service on port 7880 in this namespace")
         print("Using the original cluster HTTP API. Protect transport with an encrypted service mesh.")
-    out = args.directory.resolve()
+    return api_url, issue_api_certificate, api.scheme == "http"
+
+
+def create_directory(p, directory):
+    out = directory.resolve()
     if any((d / ".git").exists() for d in [out, *out.parents]):
         p.error("Select a new private directory outside a Git checkout")
     os.umask(0o077)
@@ -221,6 +236,16 @@ def main():
         out.mkdir(mode=0o700, parents=True, exist_ok=False)
     except FileExistsError:
         p.error("Select a new directory. Existing credentials must be preserved.")
+
+    return out
+
+
+def main():
+    parser, args = parse_arguments()
+    azure = azure_settings(parser, args)
+    api_url, issue_api_certificate, insecure_cluster = validate_endpoints(parser, args)
+    ns = args.namespace
+    out = create_directory(parser, args.directory)
 
     def write(name, value):
         (out / name).write_text(
@@ -277,9 +302,7 @@ def main():
         "REALTIME_MEDIA_API_URL": api_url,
         "REALTIME_MEDIA_WEBSOCKET_URL": args.viewer_url,
         "REALTIME_MEDIA_WEBHOOK_PUBLIC_URL": args.webhook_url,
-        "REALTIME_MEDIA_ALLOW_INSECURE_CLUSTER_ENDPOINTS": str(
-            api.scheme == "http" or webhook.scheme == "http"
-        ).lower(),
+        "REALTIME_MEDIA_ALLOW_INSECURE_CLUSTER_ENDPOINTS": str(insecure_cluster).lower(),
     }
     env.update(azure if azure is not None else prepare_seaweed(out, ns, write))
     if issue_api_certificate:
@@ -305,10 +328,10 @@ def main():
             {"name": "media-seaweed-iam", "files": ["seaweed-s3.json"]},
             {
                 "name": "media-staging-ca",
-                "files": ["ca.crt", "public.crt", "private.key"],
+                "files": [CA_CERTIFICATE, "public.crt", "private.key"],
             },
         ])
-        manifest["configMapGenerator"] = [{"name": "media-staging-trust", "files": ["ca.crt"]}]
+        manifest["configMapGenerator"] = [{"name": "media-staging-trust", "files": [CA_CERTIFICATE]}]
     if issue_api_certificate:
         manifest["secretGenerator"].append({
             "name": "media-api-tls",
@@ -316,7 +339,7 @@ def main():
             "files": ["tls.crt=api-public.crt", "tls.key=api-private.key"],
         })
         manifest.setdefault("configMapGenerator", []).append(
-            {"name": "media-api-trust", "files": ["ca.crt"]}
+            {"name": "media-api-trust", "files": [CA_CERTIFICATE]}
         )
     write("kustomization.yaml", manifest)
     print(

@@ -8,7 +8,9 @@ Install Azure CLI, Terraform, kubectl, Helm and the Go version in [the test modu
 
 Put the Go installation on an absolute, trusted PATH outside the checkout. The runner resolves symlinks and pins the executable before provisioning. On Unix it rejects world-writable installations. On Windows, restrict write access to the toolchain directory using its ACLs. The cleanup command does not run acceptance tests.
 
-Prepare **fresh** test signing keys, application encryption keys and an initial owner in a private backend.env file. The framework's self-hosted initializer can create a disposable backend.env in a private directory. Follow the self-hosting guide for your framework version. The harness chooses test-only storage, origins and SQLite. The image must implement the example application's approval-aware provider. Supply its ACR digest. Other consumer apps should use an acceptance action from their own application.
+Prepare **fresh** test signing keys, application encryption keys and an initial owner in a private backend.env file. The framework's self-hosted initializer can create a disposable backend.env in a private directory. Follow the self-hosting guide for your framework version. The harness chooses test-only storage, origins and SQLite.
+
+Supply the ACR digest of an image with the example application's approval-aware provider. The rehearsal selects `example-provider/approval-demo` and sets `OPENAI_LLM_PROVIDER_ENABLED=false` so the production image can start without an OpenAI key. Other consumer apps should use an acceptance action from their own application.
 
 ```sh
 go -C tests/terratest run ./cmd/azure-live \
@@ -26,10 +28,23 @@ The test creates a uniquely tagged vault resource group and uses Terraform to pr
 
 For a local rehearsal, see [Qualify the MCP gateway on kind](mcp-kind.md). Follow the [private gateway operator guide](../../gitops/examples/mcp-gateway/README.md) for application and network settings. Pass `--mcp-gateway-image REGISTRY.azurecr.io/gaia/mcp-gateway@sha256:DIGEST` alongside `--image` to add the gateway to a direct, `--gitops byo` or `--gitops managed` rehearsal. The runner imports both private images, requests an AKS network policy engine and keeps the gateway off the public routes. Omit the flag to run the ordinary application rehearsal.
 
-Use a test consumer that implements both the existing approval demo and the deterministic `mcp receipt <challenge>` prompt. To build the one used here:
+Use a test consumer that implements both the existing approval demo and the deterministic `mcp receipt <challenge>` prompt. The fixture pins the provider and two tool files from [gaia-example-app at `96d6ac7`](https://github.com/gaia-framework/gaia-example-app/tree/96d6ac7eca33424054110075d01f0cb5c73a792f) by Git content hash. A checkout with those objects works even if its current files differ. A shallow clone of a newer branch may lack them.
+
+Set `FRAMEWORK` to a Framework checkout with TypeScript installed. Run these commands from the infrastructure root to fetch the pinned objects into a temporary repository. The builder reads the Git objects directly, so no checkout or example-app dependency install is required.
+
+```sh
+EXAMPLE_APP=$(mktemp -d) &&
+  git init "$EXAMPLE_APP" &&
+  git -C "$EXAMPLE_APP" fetch --no-tags --depth=1 https://github.com/gaia-framework/gaia-example-app.git 96d6ac7eca33424054110075d01f0cb5c73a792f &&
+  node tests/live/fixtures/mcp/check-consumer.mjs "$FRAMEWORK" "$EXAMPLE_APP"
+```
+
+The check stages the consumer in a temporary directory and tests approval, receipt and personal documentation prompts without a cluster. CI runs it against a single revision. When refreshing the fixture, update the builder pins, the workflow checkout and this revision together. Check runtime imports and repeat the [live rehearsal](mcp-kind.md) before adopting a different provider.
+
+To build the private image:
 
 1. Build the stock gateway and backend Dockerfiles from the same Framework Git revision, including its matching runtime base image. Push only to your private test registry.
-2. From the infrastructure checkout run `node tests/live/fixtures/mcp/build-consumer.mjs "$FRAMEWORK" "$EXAMPLE_APP" "$NEW_BUILD_DIR"`. The Framework checkout supplies TypeScript and the example-app checkout supplies three tracked files pinned by content in the builder. A fresh Git history containing the same files works. The staging directory must be new.
+2. Run `node tests/live/fixtures/mcp/build-consumer.mjs "$FRAMEWORK" "$EXAMPLE_APP" "$NEW_BUILD_DIR"` with a new staging directory.
 3. Build and push the generated Dockerfile with `--build-arg BACKEND_IMAGE=REGISTRY.azurecr.io/gaia/backend@sha256:DIGEST`. Supply the resulting **consumer** digest to `--image`. This image adds the fixture model and ordinary approval demo to the matching backend.
 4. Supply the disposable backend environment described below. Start the runner from `tests/terratest`. Check regional quota and availability of the node VM size for this subscription before starting. Use `--node-vm-size` if your region requires a different SKU. Keep the printed private rehearsal directory until teardown finishes.
 
@@ -47,7 +62,13 @@ After Ctrl+C, a reboot or a teardown error, make sure the original launcher and 
 go -C tests/terratest run ./cmd/azure-live --cleanup "$REHEARSAL_DIRECTORY"
 ```
 
-Keep the directory private until teardown succeeds. It contains state and disposable credentials. The saved checkpoint lets cleanup resume after the cluster API has gone away. A mismatched group tag, kubeconfig endpoint or out-of-scope destroy plan stops cleanup. Use the launcher flag `--node-vm-size SIZE` to pick an AKS node size available in your subscription and region before starting a new rehearsal.
+Keep the directory private until teardown succeeds. It contains state and disposable credentials. If cleanup is interrupted, repeat the same command once the previous process has stopped.
+
+- Before the `gateways-retired` checkpoint, cleanup repeats the gateway retirement checks. After that checkpoint it can resume without reaching the Kubernetes API.
+- Cleanup checks ownership on each run. When Terraform state exists, it generates and validates a fresh destroy plan and verifies that the state is empty. It rechecks the ownership tag immediately before deleting each remaining application or vault group.
+- A mismatched group tag, kubeconfig endpoint, checkpoint or out-of-scope destroy plan stops cleanup. Inspect the subscription and saved state before retrying. Never edit the checkpoint to skip a check.
+
+Use the launcher flag `--node-vm-size SIZE` to pick an AKS node size available in your subscription and region before starting a new rehearsal.
 
 For local or App Service acceptance, follow the [deployment test matrix](../README.md). An AKS pass does not qualify those different runtime paths.
 

@@ -37,14 +37,7 @@ func TestArgoControllerRecovery(t *testing.T) {
 	require.True(t, heal)
 	resources, _, err := unstructured.NestedSlice(app.Object, "status", "resources")
 	require.NoError(t, err)
-	var name string
-	for _, resource := range resources {
-		r, ok := resource.(map[string]any)
-		if ok && r["group"] == "apps" && r["kind"] == "Deployment" && r["namespace"] == ns.Name {
-			name, _ = r["name"].(string)
-			break
-		}
-	}
+	name := controllerDeployment(resources, ns.Name)
 	require.NotEmpty(t, name, "Argo must own a controller Deployment in the marked namespace")
 	deployments := l.client.AppsV1().Deployments(ns.Name)
 	dep, err := deployments.Get(ctx, name, metav1.GetOptions{})
@@ -83,4 +76,15 @@ func TestArgoControllerRecovery(t *testing.T) {
 		return sync == "Synced" && health == "Healthy", err
 	})
 	require.NoError(t, err, "Argo must restore the label on the same Deployment and report Synced/Healthy")
+}
+
+func controllerDeployment(resources []any, namespace string) string {
+	for _, resource := range resources {
+		r, ok := resource.(map[string]any)
+		if ok && r["group"] == "apps" && r["kind"] == "Deployment" && r["namespace"] == namespace {
+			name, _ := r["name"].(string)
+			return name
+		}
+	}
+	return ""
 }

@@ -29,15 +29,22 @@ function post(body, identity = true) {
     request.end(JSON.stringify(body));
   });
 }
+async function waitForControl() {
+  // Endpoints can take a moment to propagate after the probe's Service is created.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await tcp("mcp-denied", 8080);
+      return;
+    } catch (error) {
+      if (attempt === 20) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+}
+
 async function run(mode) {
   if (mode === "control") {
-    // Endpoints can take a moment to propagate after the probe's Service is created.
-    for (let attempt = 1; ; attempt++) {
-      try { await tcp("mcp-denied",8080); break; } catch (error) {
-        if (attempt === 20) throw error;
-        await new Promise(resolve => setTimeout(resolve, 500));
-      }
-    }
+    await waitForControl();
   } else if (mode === "unrelated") {
     await assert.rejects(tcp("mcp-gateway",8443), /timed out/);
   } else if (mode === "gateway-egress") {

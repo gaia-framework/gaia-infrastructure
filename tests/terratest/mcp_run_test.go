@@ -42,28 +42,7 @@ func (s *session) mcpReceipt(t *testing.T, outage bool) string {
 		return r.Status == "completed" || outage && (r.Status == "failed" || r.StatusDetail == "waiting_for_recovery")
 	})
 	if outage {
-		if state.StatusDetail == "waiting_for_recovery" {
-			require.Equal(t, "run_recovery_required", state.ErrorCode)
-		}
-		// A failed Run alone says nothing about whether this tool reached the executor.
-		pattern := "(?m)^fixture-gateway-failure " + regexp.QuoteMeta(run.RunID+" "+receipt) + " (ECONNREFUSED|ECONNRESET|ETIMEDOUT)\\r?$"
-		failure := regexp.MustCompile(pattern)
-		require.Eventually(t, func() bool {
-			return failure.MatchString(mcpKubectl(t, "logs", "deployment/gaia-example", "-c", "api"))
-		}, 10*time.Second, 500*time.Millisecond, "run %s lacks its fixture call's gateway transport error", run.RunID)
-		if state.Status == "completed" {
-			var failedTool bool
-			for _, raw := range s.mcpResult(t, run.RunID) {
-				var entry struct{ Type, FunctionName, Status string }
-				require.NoError(t, json.Unmarshal(raw, &entry))
-				if entry.Type == "tool_invocation" && entry.FunctionName == name {
-					require.NotContains(t, string(raw), receipt)
-					failedTool = failedTool || entry.Status == "failed" || strings.Contains(string(raw), "The MCP server could not complete this request.")
-				}
-			}
-			require.True(t, failedTool, "completed run %s must record the failed MCP tool", run.RunID)
-		}
-		t.Logf("confirmed transport failure for run %s and challenge receipt %s", run.RunID, receipt)
+		s.verifyMcpOutage(t, state, run.RunID, name, receipt)
 		return receipt
 	}
 	for _, raw := range s.mcpResult(t, run.RunID) {
@@ -80,6 +59,32 @@ func (s *session) mcpReceipt(t *testing.T, outage bool) string {
 	}
 	t.Fatal("completed run has no successful MCP tool invocation")
 	return ""
+}
+
+func (s *session) verifyMcpOutage(t *testing.T, state recovery, runID, name, receipt string) {
+	t.Helper()
+	if state.StatusDetail == "waiting_for_recovery" {
+		require.Equal(t, "run_recovery_required", state.ErrorCode)
+	}
+	// A failed Run alone says nothing about whether this tool reached the executor.
+	pattern := "(?m)^fixture-gateway-failure " + regexp.QuoteMeta(runID+" "+receipt) + " (ECONNREFUSED|ECONNRESET|ETIMEDOUT)\\r?$"
+	failure := regexp.MustCompile(pattern)
+	require.Eventually(t, func() bool {
+		return failure.MatchString(mcpKubectl(t, "logs", "deployment/gaia-example", "-c", "api"))
+	}, 10*time.Second, 500*time.Millisecond, "run %s lacks its fixture call's gateway transport error", runID)
+	if state.Status == "completed" {
+		var failedTool bool
+		for _, raw := range s.mcpResult(t, runID) {
+			var entry struct{ Type, FunctionName, Status string }
+			require.NoError(t, json.Unmarshal(raw, &entry))
+			if entry.Type == "tool_invocation" && entry.FunctionName == name {
+				require.NotContains(t, string(raw), receipt)
+				failedTool = failedTool || entry.Status == "failed" || strings.Contains(string(raw), "The MCP server could not complete this request.")
+			}
+		}
+		require.True(t, failedTool, "completed run %s must record the failed MCP tool", runID)
+	}
+	t.Logf("confirmed transport failure for run %s and challenge receipt %s", runID, receipt)
 }
 
 func (s *session) mcpResult(t *testing.T, runID string) []json.RawMessage {

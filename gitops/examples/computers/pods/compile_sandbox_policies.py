@@ -47,6 +47,36 @@ def comparison(arg):
     return seccomp.Arg(index, op, value, value_two)
 
 
+def resolve_syscall(name):
+    if not isinstance(name, str) or not name.isascii() or not name.isidentifier():
+        raise ValueError("invalid syscall name")
+    syscall = seccomp.resolve_syscall(seccomp.Arch.NATIVE, name)
+    if syscall == -1:
+        raise ValueError(f"unknown syscall {name}")
+    return syscall
+
+
+def add_rules(rules, syscalls, default):
+    explicit_defaults = set()
+    exceptions = set()
+    for rule in syscalls:
+        check_fields(rule, {"names", "action", "args", "errnoRet"})
+        if not isinstance(rule["names"], list) or not rule["names"]:
+            raise ValueError("expected syscall names")
+        rule_action = action(rule["action"], rule.get("errnoRet"))
+        args = [comparison(arg) for arg in rule.get("args", [])]
+        for name in rule["names"]:
+            syscall = resolve_syscall(name)
+            if rule_action == default:
+                # libseccomp rejects a redundant rule with EACCES.
+                explicit_defaults.add(syscall)
+            else:
+                exceptions.add(syscall)
+                rules.add_rule(rule_action, name, *args)
+    if explicit_defaults & exceptions:
+        raise ValueError("explicit default and exception rules for the same syscall require policy review")
+
+
 def compile_policy(policy, path):
     check_fields(policy, {"defaultAction", "defaultErrnoRet", "architectures", "syscalls"})
     if policy["architectures"] != ["SCMP_ARCH_X86_64"] or policy["defaultAction"] != "SCMP_ACT_ERRNO":
@@ -58,28 +88,7 @@ def compile_policy(policy, path):
     rules = seccomp.SyscallFilter(defaction=default)
     if not rules.exist_arch(seccomp.Arch.X86_64):
         raise ValueError("run the sandbox compiler on linux/amd64")
-    explicit_defaults = set()
-    exceptions = set()
-    for rule in policy["syscalls"]:
-        check_fields(rule, {"names", "action", "args", "errnoRet"})
-        if not isinstance(rule["names"], list) or not rule["names"]:
-            raise ValueError("expected syscall names")
-        rule_action = action(rule["action"], rule.get("errnoRet"))
-        args = [comparison(arg) for arg in rule.get("args", [])]
-        for name in rule["names"]:
-            if not isinstance(name, str) or not name.isascii() or not name.isidentifier():
-                raise ValueError("invalid syscall name")
-            syscall = seccomp.resolve_syscall(seccomp.Arch.NATIVE, name)
-            if syscall == -1:
-                raise ValueError(f"unknown syscall {name}")
-            if rule_action == default:
-                # libseccomp rejects a redundant rule with EACCES.
-                explicit_defaults.add(syscall)
-            else:
-                exceptions.add(syscall)
-                rules.add_rule(rule_action, name, *args)
-    if explicit_defaults & exceptions:
-        raise ValueError("explicit default and exception rules for the same syscall require policy review")
+    add_rules(rules, policy["syscalls"], default)
     with path.open("xb") as output:
         rules.export_bpf(output)
 

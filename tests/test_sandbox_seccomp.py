@@ -81,9 +81,9 @@ class SandboxSeccompTest(unittest.TestCase):
             self.source["syscalls"].pop()
 
     def test_requires_supported_global_fields_and_native_abi(self):
+        workload = generator.workload_profile(self.source)
         with self.assertRaises(ValueError):
-            write_sandbox_policies({**self.source, "flags": ["unexpected"]},
-                                   generator.workload_profile(self.source), self.output)
+            write_sandbox_policies({**self.source, "flags": ["unexpected"]}, workload, self.output)
         with self.assertRaises(ValueError):
             write_sandbox_policies(self.source, {**self.source, "architectures": ["SCMP_ARCH_AARCH64"]}, self.output)
         self.assertFalse(self.output.exists())

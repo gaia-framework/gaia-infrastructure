@@ -4,7 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { existsSync } = require("node:fs");
 const { setTimeout: delay } = require("node:timers/promises");
 
-async function observe() {
+function connectOptions() {
   const [marker, duration, policy] = process.argv.slice(2);
   const seconds = Number(duration);
   if (!/^[a-f0-9]{32}$/.test(marker) || !Number.isInteger(seconds) || seconds < 5 || seconds > 3600) {
@@ -31,6 +31,11 @@ async function observe() {
     redisOptions: options,
     enableOfflineQueue: false,
   }) : new Redis({ ...options, ...endpoint, lazyConnect: true });
+  return { client, marker, policy, seconds };
+}
+
+async function observe() {
+  const { client, marker, policy, seconds } = connectOptions();
   client.on("error", () => {});
   const prefix = "{gaia-amr-" + marker + "}:";
   const value = randomUUID();

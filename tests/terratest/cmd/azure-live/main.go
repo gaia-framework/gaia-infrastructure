@@ -65,9 +65,9 @@ func repository() (string, error) {
 	}
 }
 
-func (l *lab) selected() error {
+func (l *lab) selected(ctx context.Context) error {
 	var acct struct{ ID string }
-	if err := l.az(&acct, "account", "show"); err != nil {
+	if err := l.az(ctx, &acct, "account", "show"); err != nil {
 		return err
 	}
 	if !strings.EqualFold(acct.ID, l.Subscription) {
@@ -112,9 +112,24 @@ func loadManifest(dir string) (manifest, error) {
 	return m, nil
 }
 
+func (o options) validateProvisioning(subscription string) error {
+	ip, err := netip.ParseAddr(o.ip)
+	if err != nil || !ip.Is4() {
+		return errors.New("supply --operator-ip as an IPv4 address")
+	}
+	acrImage := regexp.MustCompile("^[a-z0-9]+[.]azurecr[.]io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$")
+	if !subID.MatchString(subscription) || !acrImage.MatchString(o.image) || (o.gatewayImage != "" && !acrImage.MatchString(o.gatewayImage)) {
+		return errors.New("supply a subscription ID and an ACR image pinned by digest")
+	}
+	if o.gitops != "" && o.gitops != "byo" && o.gitops != "managed" {
+		return errors.New("--gitops must be byo or managed")
+	}
+	return nil
+}
+
 func launch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("azure-live", flag.ContinueOnError)
-	l := lab{Context: ctx}
+	l := lab{}
 	o := &l.opts
 	var cleanup string
 	fs.StringVar(&cleanup, "cleanup", "", "resume teardown in the printed rehearsal directory")
@@ -150,21 +165,13 @@ func launch(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err = l.selected(); err != nil {
+		if err = l.selected(ctx); err != nil {
 			return err
 		}
-		return l.finish()
+		return l.finish(ctx)
 	}
-	ip, err := netip.ParseAddr(o.ip)
-	if err != nil || !ip.Is4() {
-		return errors.New("supply --operator-ip as an IPv4 address")
-	}
-	acrImage := regexp.MustCompile("^[a-z0-9]+[.]azurecr[.]io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$")
-	if !subID.MatchString(l.Subscription) || !acrImage.MatchString(o.image) || (o.gatewayImage != "" && !acrImage.MatchString(o.gatewayImage)) {
-		return errors.New("supply a subscription ID and an ACR image pinned by digest")
-	}
-	if o.gitops != "" && o.gitops != "byo" && o.gitops != "managed" {
-		return errors.New("--gitops must be byo or managed")
+	if err := o.validateProvisioning(l.Subscription); err != nil {
+		return err
 	}
 	l.goExe, err = resolveGo(root)
 	if err != nil {
@@ -183,7 +190,7 @@ func launch(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	if err = l.selected(); err != nil {
+	if err = l.selected(ctx); err != nil {
 		return err
 	}
 	id, err := randomID(5)
@@ -192,7 +199,7 @@ func launch(ctx context.Context, args []string) error {
 	}
 	l.manifest = newManifest(l.Subscription, "q"+id)
 	for _, g := range []string{l.Group, l.Nodes, l.VaultGroup} {
-		exists, e := l.exists(g)
+		exists, e := l.exists(ctx, g)
 		if e != nil {
 			return e
 		}
@@ -210,10 +217,10 @@ func launch(ctx context.Context, args []string) error {
 	fmt.Println("Private rehearsal directory:", l.work)
 	err = copyTree(filepath.Join(root, "terraform", "azure"), l.file("terraform", "azure"))
 	if err == nil {
-		err = l.provision()
+		err = l.provision(ctx)
 	}
 	if err == nil {
-		err = l.qualify()
+		err = l.qualify(ctx)
 	}
 	if ctx.Err() != nil {
 		return fmt.Errorf("interrupted: resume with --cleanup %q: %w", l.work, ctx.Err())
@@ -221,7 +228,7 @@ func launch(ctx context.Context, args []string) error {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Rehearsal failed; beginning cleanup:", err)
 	}
-	return errors.Join(err, l.finish())
+	return errors.Join(err, l.finish(ctx))
 }
 
 func main() {

@@ -91,39 +91,7 @@ func TestOperatorOverlays(t *testing.T) {
 	require.NotContains(t, gateway, "replace-me")
 	require.NotContains(t, gateway, "gaia-example")
 	require.NotContains(t, render("example-app"), "mcp-gateway")
-	var gatewayApp struct {
-		Spec struct {
-			Source struct{ Path string }
-		}
-	}
-	require.NoError(t, yaml.Unmarshal([]byte(read("argocd/gateway.yaml")), &gatewayApp))
-	require.Equal(t, "gitops/overlays/managed", gatewayApp.Spec.Source.Path)
-	for _, mode := range []string{"managed", "byo"} {
-		host := mode + ".operator.test"
-		cfg := "overlays/" + mode + "/settings.env"
-		write(cfg, strings.NewReplacer("api.example.com", host, "namespace=gaia", "namespace=lab", "/resourceGroups/example/", "/resourceGroups/operator/", "example-frontend", "operator-frontend").Replace(read(cfg)))
-		if mode == "managed" {
-			edge := render(strings.TrimPrefix(gatewayApp.Spec.Source.Path, "gitops/"))
-			has(edge, "hostname: "+host, "namespace: lab", "/resourceGroups/operator/")
-		}
-		for _, edge := range []struct{ name, issuer, ca string }{{"public", "gaia-acme", "acme-staging"}, {"production", "gaia-acme-production", "acme"}} {
-			doc := render("examples/" + mode + "-" + edge.name)
-			has(doc, "namespace: lab", "hostname: "+host, "- "+host, "sectionName: acme-http", "name: gaia-"+mode, "name: "+edge.issuer+"\n", "https://"+edge.ca+"-v02.api.letsencrypt.org/directory")
-			require.NotContains(t, doc, "api.example.com")
-			require.NotContains(t, doc, "namespace: gaia\n")
-		}
-		write("examples/"+mode+"-waf/waf.env", "policyId=/operator/waf-policy\n")
-		doc := render("examples/" + mode + "-https")
-		has(doc, "hostname: "+host, "- "+host, "namespace: lab", "kind: Certificate", "secretName: gaia-"+mode+"-edge-tls", "id: /operator/waf-policy", "port: 443", "/resourceGroups/operator/")
-		for _, v := range []string{"api.example.com", "namespace: gaia\n", "port: 3001"} {
-			require.NotContains(t, doc, v)
-		}
-		if mode == "byo" {
-			has(doc, "value: operator-frontend")
-		} else {
-			has(doc, "alb.networking.azure.io/alb-namespace: lab")
-		}
-	}
+	verifyGatewayOverlays(t, read, write, render, has)
 	write("examples/consumer-tls/settings.env", "namespace=lab\nserverName=api.private.test\nissuer=operator-issuer\n")
 	has(render("examples/consumer-tls"), "kind: BackendTLSPolicy", "targetPort: backend-tls", "subjectAltName: api.private.test", "sni: api.private.test", "- api.private.test", "name: operator-issuer", "namespace: lab")
 	write("secrets/settings.env", "tenantId=operator-tenant\nclientId=operator-client\ncsiClientId=csi-client\nvaultName=operator-vault\nvaultUrl=https://operator-vault.vault.azure.net\n")
@@ -160,6 +128,57 @@ func TestOperatorOverlays(t *testing.T) {
 	has(sandbox, "name: gaia-sandbox-workspaces", "namespace: gaia-sandbox-workspaces", "policyName: gaia-sandbox-images", "kubernetes.io/metadata.name: gaia-sandbox-workspaces",
 		"name: gaia-sandbox-disk", "disk.csi.azure.com", "namespace: gaia", "runtimeClassName == 'kata-vm-isolation'", "/usr/local/libexec/gaia-sandbox", "policiesByImage")
 	require.NotContains(t, sandbox, "policyName: gaia-workspace-images")
+	verifyMediaOverlays(t, render, has)
+	has(render("examples/private-helm"), "kind: Application", "kind: AppProject", "project: gaia-helm", "repoURL: registry.example.com/charts", "chart: gaia-backend", "kind: Job", "kind: HorizontalPodAutoscaler", "RespectIgnoreDifferences=true")
+	workload := render("examples/workflows/workload")
+	has(workload, "project: gaia-workflows", "namespace: gaia", "kind: CronJob", "kind: HorizontalPodAutoscaler",
+		"path: charts/gaia-backend", "$values/gitops/examples/workflows/helm-values.yaml", "$values/environments/gaia/values.yaml", "ref: values")
+	require.NotContains(t, workload, "chart: temporal")
+	privateTemporal := render("examples/workflows/temporal")
+	has(privateTemporal, "project: gaia-workflow-temporal", "namespace: temporal", "chart: temporal", "targetRevision: 1.8.0",
+		"https://go.temporal.io/helm-charts", "$values/gitops/examples/workflows/temporal-postgresql-values.yaml", "ref: values", "kind: Job")
+	require.NotContains(t, privateTemporal, "clusterResourceWhitelist")
+}
+
+func verifyGatewayOverlays(t *testing.T, read func(string) string, write func(string, string), render func(string) string, has func(string, ...string)) {
+	t.Helper()
+	var gatewayApp struct {
+		Spec struct {
+			Source struct{ Path string }
+		}
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(read("argocd/gateway.yaml")), &gatewayApp))
+	require.Equal(t, "gitops/overlays/managed", gatewayApp.Spec.Source.Path)
+	for _, mode := range []string{"managed", "byo"} {
+		host := mode + ".operator.test"
+		cfg := "overlays/" + mode + "/settings.env"
+		write(cfg, strings.NewReplacer("api.example.com", host, "namespace=gaia", "namespace=lab", "/resourceGroups/example/", "/resourceGroups/operator/", "example-frontend", "operator-frontend").Replace(read(cfg)))
+		if mode == "managed" {
+			edge := render(strings.TrimPrefix(gatewayApp.Spec.Source.Path, "gitops/"))
+			has(edge, "hostname: "+host, "namespace: lab", "/resourceGroups/operator/")
+		}
+		for _, edge := range []struct{ name, issuer, ca string }{{"public", "gaia-acme", "acme-staging"}, {"production", "gaia-acme-production", "acme"}} {
+			doc := render("examples/" + mode + "-" + edge.name)
+			has(doc, "namespace: lab", "hostname: "+host, "- "+host, "sectionName: acme-http", "name: gaia-"+mode, "name: "+edge.issuer+"\n", "https://"+edge.ca+"-v02.api.letsencrypt.org/directory")
+			require.NotContains(t, doc, "api.example.com")
+			require.NotContains(t, doc, "namespace: gaia\n")
+		}
+		write("examples/"+mode+"-waf/waf.env", "policyId=/operator/waf-policy\n")
+		doc := render("examples/" + mode + "-https")
+		has(doc, "hostname: "+host, "- "+host, "namespace: lab", "kind: Certificate", "secretName: gaia-"+mode+"-edge-tls", "id: /operator/waf-policy", "port: 443", "/resourceGroups/operator/")
+		for _, v := range []string{"api.example.com", "namespace: gaia\n", "port: 3001"} {
+			require.NotContains(t, doc, v)
+		}
+		if mode == "byo" {
+			has(doc, "value: operator-frontend")
+		} else {
+			has(doc, "alb.networking.azure.io/alb-namespace: lab")
+		}
+	}
+}
+
+func verifyMediaOverlays(t *testing.T, render func(string) string, has func(string, ...string)) {
+	t.Helper()
 	base := "examples/realtime-media/"
 	core := render(base + "base")
 	has(core, "name: media-ingress", "name: media-egress", "name: media-redis-access", "hostPort: 7882")
@@ -189,13 +208,4 @@ func TestOperatorOverlays(t *testing.T) {
 	for _, v := range []string{"type: LoadBalancer", "type: NodePort", "kind: Secret\n"} {
 		require.NotContains(t, staged, v)
 	}
-	has(render("examples/private-helm"), "kind: Application", "kind: AppProject", "project: gaia-helm", "repoURL: registry.example.com/charts", "chart: gaia-backend", "kind: Job", "kind: HorizontalPodAutoscaler", "RespectIgnoreDifferences=true")
-	workload := render("examples/workflows/workload")
-	has(workload, "project: gaia-workflows", "namespace: gaia", "kind: CronJob", "kind: HorizontalPodAutoscaler",
-		"path: charts/gaia-backend", "$values/gitops/examples/workflows/helm-values.yaml", "$values/environments/gaia/values.yaml", "ref: values")
-	require.NotContains(t, workload, "chart: temporal")
-	privateTemporal := render("examples/workflows/temporal")
-	has(privateTemporal, "project: gaia-workflow-temporal", "namespace: temporal", "chart: temporal", "targetRevision: 1.8.0",
-		"https://go.temporal.io/helm-charts", "$values/gitops/examples/workflows/temporal-postgresql-values.yaml", "ref: values", "kind: Job")
-	require.NotContains(t, privateTemporal, "clusterResourceWhitelist")
 }

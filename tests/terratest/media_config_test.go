@@ -60,39 +60,7 @@ func TestMediaConfiguration(t *testing.T) {
 	} {
 		for _, store := range []string{"s3", "azure"} {
 			t.Run(store+"/"+tc.name, func(t *testing.T) {
-				dir := filepath.Join(t.TempDir(), "media")
-				args := tc.flags
-				if store == "azure" {
-					args = append(args, azure...)
-				}
-				require.NoError(t, mediaCommand(t, dir, args...).Run())
-				env, err := os.ReadFile(filepath.Join(dir, "backend.env"))
-				require.NoError(t, err)
-				require.NotContains(t, string(env), "REALTIME_MEDIA_STAGING_")
-				require.Contains(t, string(env), "REALTIME_MEDIA_TEMP_STORAGE_PROVIDER="+store)
-				for _, expected := range tc.expected {
-					require.Contains(t, string(env), expected)
-				}
-				rendered, err := exec.CommandContext(t.Context(), "kubectl", "kustomize", dir).Output()
-				require.NoError(t, err)
-				require.Contains(t, string(rendered), "name: media-backend")
-				if store == "azure" {
-					require.Contains(t, string(env), "REALTIME_MEDIA_TEMP_STORAGE_BUCKET=operator-recordings")
-					require.NotContains(t, string(env), "TEMP_STORAGE_ENDPOINT=")
-					require.NotContains(t, string(rendered), "seaweed")
-				} else {
-					require.Contains(t, string(env), "TEMP_STORAGE_ENDPOINT=https://media-seaweedfs.media.svc:8333")
-					require.Contains(t, string(rendered), "name: media-staging-trust")
-				}
-				if !slices.Contains(tc.flags, "--livekit-api-url") {
-					require.Contains(t, string(rendered), "name: media-api-tls")
-					require.Contains(t, string(rendered), "name: media-api-trust")
-					require.NoError(t, exec.CommandContext(t.Context(), "openssl", "verify",
-						"-CAfile", filepath.Join(dir, "ca.crt"), "-verify_hostname", "media-livekit.media.svc",
-						filepath.Join(dir, "api-public.crt")).Run())
-				} else {
-					require.NotContains(t, string(rendered), "name: media-api-tls")
-				}
+				verifyMediaConfiguration(t, store, azure, tc.flags, tc.expected)
 			})
 		}
 	}
@@ -111,6 +79,8 @@ func TestMediaConfiguration(t *testing.T) {
 		{"--webhook-url", "http://app.svc.example.com/webhook"},
 		{"--webhook-url", "http://127.0.0.1/webhook"},
 		{"--webhook-url", "http://2130706433/webhook"},
+		{"--webhook-url", "http://0x7f000001/webhook"},
+		{"--webhook-url", "http://１２７/webhook"},
 		{"--webhook-url", "http://outside.example.com\\@app.svc/"},
 		{"--webhook-url", "http://app.svc:99999/webhook"},
 		{"--container", "invalid--name"},
@@ -125,4 +95,41 @@ func TestMediaConfiguration(t *testing.T) {
 	t.Setenv("REALTIME_MEDIA_TEMP_STORAGE_ACCOUNT_KEY", "")
 	require.NoError(t, mediaCommand(t, dir, azure...).Run())
 	require.Error(t, mediaCommand(t, dir, azure...).Run(), "refuse to replace existing credentials")
+}
+
+func verifyMediaConfiguration(t *testing.T, store string, azure, flags, expected []string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "media")
+	args := flags
+	if store == "azure" {
+		args = append(args, azure...)
+	}
+	require.NoError(t, mediaCommand(t, dir, args...).Run())
+	env, err := os.ReadFile(filepath.Join(dir, "backend.env"))
+	require.NoError(t, err)
+	require.NotContains(t, string(env), "REALTIME_MEDIA_STAGING_")
+	require.Contains(t, string(env), "REALTIME_MEDIA_TEMP_STORAGE_PROVIDER="+store)
+	for _, fragment := range expected {
+		require.Contains(t, string(env), fragment)
+	}
+	rendered, err := exec.CommandContext(t.Context(), "kubectl", "kustomize", dir).Output()
+	require.NoError(t, err)
+	require.Contains(t, string(rendered), "name: media-backend")
+	if store == "azure" {
+		require.Contains(t, string(env), "REALTIME_MEDIA_TEMP_STORAGE_BUCKET=operator-recordings")
+		require.NotContains(t, string(env), "TEMP_STORAGE_ENDPOINT=")
+		require.NotContains(t, string(rendered), "seaweed")
+	} else {
+		require.Contains(t, string(env), "TEMP_STORAGE_ENDPOINT=https://media-seaweedfs.media.svc:8333")
+		require.Contains(t, string(rendered), "name: media-staging-trust")
+	}
+	if !slices.Contains(flags, "--livekit-api-url") {
+		require.Contains(t, string(rendered), "name: media-api-tls")
+		require.Contains(t, string(rendered), "name: media-api-trust")
+		require.NoError(t, exec.CommandContext(t.Context(), "openssl", "verify",
+			"-CAfile", filepath.Join(dir, "ca.crt"), "-verify_hostname", "media-livekit.media.svc",
+			filepath.Join(dir, "api-public.crt")).Run())
+	} else {
+		require.NotContains(t, string(rendered), "name: media-api-tls")
+	}
 }
